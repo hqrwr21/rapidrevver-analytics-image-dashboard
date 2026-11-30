@@ -8,10 +8,10 @@ async function assertSession() {
   if (!jar.get("auth_session")) throw new Error("Not signed in");
 }
 
-export async function getTitleStoreStatus(): Promise<{ configured: boolean; bucket: string }> {
+export async function getTitleStoreStatus(): Promise<{ configured: boolean; bucket: string; prefix: string }> {
   await assertSession();
   const status = titleStoreStatus();
-  return { configured: status.configured, bucket: status.bucket };
+  return { configured: status.configured, bucket: status.bucket, prefix: status.prefix };
 }
 
 export async function readTitleDataset(name: DatasetName): Promise<unknown> {

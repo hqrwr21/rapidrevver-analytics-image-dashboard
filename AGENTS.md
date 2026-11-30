@@ -10,4 +10,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Title Generator storage
 
-Title data uses a separate private B2 bucket. Set `DATA_B2_BUCKET`, `DATA_B2_KEY_ID`, and `DATA_B2_APP_KEY`. `DATA_B2_ENDPOINT` is optional and falls back to `B2_DATA_ENDPOINT` or `B2_IMAGE_ENDPOINT`. Do not expose these keys to the client.
+Title data lives in the existing public `rapid-revver` bucket, only under `title-data/` (`DATA_B2_PREFIX` overrides the folder). Set `DATA_B2_BUCKET=rapid-revver`. `DATA_B2_KEY_ID` and `DATA_B2_APP_KEY` fall back to `B2_IMAGE_KEY_ID` and `B2_IMAGE_APP_KEY`. The endpoint falls back to `B2_DATA_ENDPOINT`, then `B2_IMAGE_ENDPOINT`, then `https://s3.us-west-004.backblazeb2.com`. Never read, list, write, or delete outside the prefix, and never build a public URL for these objects. Do not expose keys to the client.

@@ -5,31 +5,137 @@ export type DatasetName = "products" | "fitment" | "vehicles" | "presets" | "tit
 export type StoreStatus = {
   configured: boolean;
   bucket: string;
+  prefix: string;
 };
+
+/** Endpoint used when DATA_B2_ENDPOINT, B2_DATA_ENDPOINT, and B2_IMAGE_ENDPOINT are all unset. */
+export const DEFAULT_B2_ENDPOINT = "https://s3.us-west-004.backblazeb2.com";
+
+const DEFAULT_PREFIX = "title-data";
 
 type CacheEntry = { at: number; body: string };
 const cache = new Map<string, CacheEntry>();
 const CACHE_MS = 30_000;
 
+type TitleCommandInput = {
+  Bucket?: string;
+  Key?: string;
+  Prefix?: string;
+  CopySource?: string;
+  Delete?: { Objects?: { Key?: string }[] };
+};
+
+function decodeKey(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new Error("Refusing a title-data key outside the prefix");
+  }
+}
+
+/** Folder inside the bucket. Defaults to title-data/. Rejects anything that could climb out. */
+export function titleDataPrefix(): string {
+  const raw = (process.env.DATA_B2_PREFIX || DEFAULT_PREFIX).trim();
+  const cleaned = decodeKey(raw).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const parts = cleaned.split("/");
+  if (!cleaned || parts.some((part) => !part || part === "." || part === "..")) {
+    throw new Error("DATA_B2_PREFIX must stay inside the bucket");
+  }
+  return `${parts.join("/")}/`;
+}
+
+function normalizeKey(key: string): string {
+  return decodeKey(key).replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+$/, "");
+}
+
+/** Throws unless `key` is the prefix itself or a file strictly inside it. */
+export function assertTitleObjectKey(key: string): void {
+  const prefix = titleDataPrefix();
+  const prefixBare = prefix.slice(0, -1);
+  const normalized = normalizeKey(key);
+  const inside = normalized === prefixBare || normalized.startsWith(prefix);
+  const rest = normalized === prefixBare ? "" : inside ? normalized.slice(prefix.length) : normalized;
+  const escaped = rest !== "" && rest.split("/").some((part) => part === "" || part === "." || part === "..");
+  if (!inside || escaped) {
+    throw new Error(`Refusing a title-data key outside ${prefix}`);
+  }
+}
+
+/** Join path parts under the prefix. Never returns a URL. */
+export function titleObjectKey(...parts: string[]): string {
+  const relative = parts.map((part) => part.replace(/^\/+|\/+$/g, "")).join("/");
+  const key = `${titleDataPrefix()}${relative}`;
+  assertTitleObjectKey(key);
+  return key;
+}
+
+export function datasetKeys(name: DatasetName, extension: "json" | "ndjson", stamp = ""): { current: string; backup: string } {
+  return {
+    current: titleObjectKey(name, `current.${extension}`),
+    backup: titleObjectKey("backups", name, `${stamp || "pending"}.${extension}`),
+  };
+}
+
+export function titleStoreConfig(): { bucket: string; keyId: string; appKey: string; endpoint: string; prefix: string } {
+  let prefix = "";
+  try {
+    prefix = titleDataPrefix();
+  } catch {
+    prefix = "";
+  }
+  return {
+    bucket: process.env.DATA_B2_BUCKET || "",
+    keyId: process.env.DATA_B2_KEY_ID || process.env.B2_IMAGE_KEY_ID || "",
+    appKey: process.env.DATA_B2_APP_KEY || process.env.B2_IMAGE_APP_KEY || "",
+    endpoint: process.env.DATA_B2_ENDPOINT || process.env.B2_DATA_ENDPOINT || process.env.B2_IMAGE_ENDPOINT || DEFAULT_B2_ENDPOINT,
+    prefix,
+  };
+}
+
 export function titleStoreStatus(): StoreStatus {
+  const config = titleStoreConfig();
+  return {
+    configured: Boolean(config.bucket && config.keyId && config.appKey && config.endpoint && config.prefix),
+    bucket: config.bucket,
+    prefix: config.prefix,
+  };
+}
+
+/** Every S3 call goes through this. List, copy, and delete are refused outside the prefix. */
+export function assertTitleCommand(input: TitleCommandInput): void {
   const bucket = process.env.DATA_B2_BUCKET || "";
-  const keyId = process.env.DATA_B2_KEY_ID || "";
-  const appKey = process.env.DATA_B2_APP_KEY || "";
-  const endpoint = process.env.DATA_B2_ENDPOINT || process.env.B2_DATA_ENDPOINT || process.env.B2_IMAGE_ENDPOINT || "";
-  return { configured: Boolean(bucket && keyId && appKey && endpoint), bucket };
+  if (input.Bucket && bucket && input.Bucket !== bucket) {
+    throw new Error("Refusing a title-data request for another bucket");
+  }
+  if (input.Key) assertTitleObjectKey(input.Key);
+  if (input.Prefix !== undefined) assertTitleObjectKey(input.Prefix);
+  if (input.CopySource) {
+    const source = decodeKey(input.CopySource);
+    const slash = source.indexOf("/");
+    assertTitleObjectKey(slash >= 0 ? source.slice(slash + 1) : source);
+  }
+  for (const object of input.Delete?.Objects || []) {
+    if (!object.Key) throw new Error("Refusing a title-data delete without a key");
+    assertTitleObjectKey(object.Key);
+  }
 }
 
 function client(): S3Client {
-  const endpoint = process.env.DATA_B2_ENDPOINT || process.env.B2_DATA_ENDPOINT || process.env.B2_IMAGE_ENDPOINT || "";
+  const config = titleStoreConfig();
   return new S3Client({
-    endpoint,
+    endpoint: config.endpoint,
     region: process.env.B2_REGION || "us-west-004",
     credentials: {
-      accessKeyId: process.env.DATA_B2_KEY_ID || "",
-      secretAccessKey: process.env.DATA_B2_APP_KEY || "",
+      accessKeyId: config.keyId,
+      secretAccessKey: config.appKey,
     },
     forcePathStyle: true,
   });
+}
+
+async function sendGuarded(command: GetObjectCommand | PutObjectCommand) {
+  assertTitleCommand(command.input);
+  return client().send(command);
 }
 
 function encode(data: unknown): { body: string; extension: "json" | "ndjson" } {
@@ -47,25 +153,29 @@ function decode(body: string, extension: string): unknown {
 }
 
 async function readKey(bucket: string, key: string): Promise<string | null> {
+  assertTitleObjectKey(key);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.body;
   try {
-    const response = await client().send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const response = await sendGuarded(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const body = await response.Body?.transformToString();
     if (!body) return null;
     cache.set(key, { at: Date.now(), body });
     return body;
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Refusing")) throw error;
     return null;
   }
 }
 
 export async function loadDataset(name: DatasetName): Promise<unknown> {
   const status = titleStoreStatus();
-  if (!status.configured) return name === "presets" ? [] : [];
-  const json = await readKey(status.bucket, `${name}/current.json`);
+  if (!status.configured) return [];
+  const jsonKey = datasetKeys(name, "json").current;
+  const json = await readKey(status.bucket, jsonKey);
   if (json) return decode(json, "json");
-  const ndjson = await readKey(status.bucket, `${name}/current.ndjson`);
+  const ndjsonKey = datasetKeys(name, "ndjson").current;
+  const ndjson = await readKey(status.bucket, ndjsonKey);
   if (ndjson) return decode(ndjson, "ndjson");
   return [];
 }
@@ -79,12 +189,12 @@ export async function saveDataset(name: DatasetName, data: unknown, mode: "repla
     next = [...(Array.isArray(current) ? current : []), ...data];
   }
   const encoded = encode(next);
-  const key = `${name}/current.${encoded.extension}`;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backup = `backups/${name}/${stamp}.${encoded.extension}`;
-  const s3 = client();
-  await s3.send(new PutObjectCommand({ Bucket: status.bucket, Key: backup, Body: encoded.body, ContentType: "application/json" }));
-  await s3.send(new PutObjectCommand({ Bucket: status.bucket, Key: key, Body: encoded.body, ContentType: "application/json" }));
-  cache.set(key, { at: Date.now(), body: encoded.body });
-  cache.delete(`${name}/current.${encoded.extension === "json" ? "ndjson" : "json"}`);
+  const keys = datasetKeys(name, encoded.extension, stamp);
+  const backup = new PutObjectCommand({ Bucket: status.bucket, Key: keys.backup, Body: encoded.body, ContentType: "application/json" });
+  const current = new PutObjectCommand({ Bucket: status.bucket, Key: keys.current, Body: encoded.body, ContentType: "application/json" });
+  await sendGuarded(backup);
+  await sendGuarded(current);
+  cache.set(keys.current, { at: Date.now(), body: encoded.body });
+  cache.delete(datasetKeys(name, encoded.extension === "json" ? "ndjson" : "json").current);
 }
