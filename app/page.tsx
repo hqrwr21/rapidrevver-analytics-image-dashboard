@@ -10,7 +10,7 @@ import {
   FileText, AlertCircle, BarChart3, FileSpreadsheet,
   CheckCircle2, Download, ChevronDown, ChevronUp, FileCode, Edit3, ZoomIn, Link,
   Folder, ArrowLeft, Trash2, Plus, Image as ImageIcon, X, Unlock, Check,
-  List, ShoppingCart, Store, ShoppingBag, Eye, Copy, Menu, LogOut
+  List, ShoppingCart, Store, ShoppingBag, Eye, Copy, Menu, LogOut, Type
 } from 'lucide-react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -24,6 +24,7 @@ import {
 import { Button, Card, Dropzone, EmptyState, LoadingState, PageHeader, Tabs } from './components/ui';
 import ImageBulkActions from './components/image-bulk-actions';
 import { BrandMark } from './components/brand-mark';
+import TitleGeneratorPanel from './components/title-generator/TitleGeneratorPanel';
 
 // ==========================================
 // RSC-SAFE DATA TRANSFER WRAPPERS
@@ -4439,6 +4440,7 @@ export default function Page() {
       items: [
         { id: 'ads', label: 'Ads Analysis', icon: TrendingUp },
         { id: 'seo', label: 'SEO Intelligence', icon: Search },
+        { id: 'titles', label: 'Title Generator', icon: Type },
       ]
     }
   ];
@@ -4589,6 +4591,7 @@ export default function Page() {
             {activeModule === 'global_delta' && <GlobalDeltaView />}
             {activeModule === 'ads' && <AdsAnalysis />}
             {activeModule === 'seo' && <SeoIntelligence />}
+            {activeModule === 'titles' && <TitleGeneratorPanel />}
           </div>
         </div>
       </main>

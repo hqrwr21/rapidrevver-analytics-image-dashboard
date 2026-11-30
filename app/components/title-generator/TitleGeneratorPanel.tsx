@@ -1,0 +1,526 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { Download, FileSpreadsheet, GripVertical, UploadCloud } from "lucide-react";
+import { getTitleStoreStatus, readTitleDataset, writeTitleDataset } from "../../actions/title-data";
+import { Button, Card } from "../ui";
+import {
+  attributeColumns,
+  defaultPreset,
+  generateTitle,
+  limitsFor,
+  renderedTitles,
+} from "../../../lib/title-engine/generate";
+import { titlesCollide } from "../../../lib/title-engine/duplicates";
+import type { ExistingTitle, MarketplaceId, PresetItem, TitlePreset } from "../../../lib/title-engine/types";
+import {
+  parseBulkMatrix,
+  parseCsvMatrix,
+  parseFitmentMatrix,
+  parseProductMatrix,
+  parseTitleMatrix,
+  parseVehicleMatrix,
+  type BulkUpload,
+  type FitmentUpload,
+  type ProductUpload,
+  type TitleUpload,
+  type VehicleUpload,
+} from "../../../lib/title-data/parse";
+
+type Kind = "products" | "fitment" | "vehicles" | "titles";
+type Pending = { kind: Kind; rows: unknown[]; invalid: number; notes: string[]; label: string };
+
+const MARKETPLACES: { id: MarketplaceId; label: string }[] = [
+  { id: "amazon", label: "Amazon" },
+  { id: "ebay", label: "eBay" },
+  { id: "walmart", label: "Walmart" },
+  { id: "custom", label: "Custom" },
+];
+
+function marketId(value: string): MarketplaceId {
+  const text = value.toLowerCase();
+  if (text.includes("ebay")) return "ebay";
+  if (text.includes("walmart")) return "walmart";
+  if (text.includes("custom")) return "custom";
+  return "amazon";
+}
+
+async function matrixFromFile(file: File): Promise<string[][]> {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".csv") || file.type.includes("csv") || file.type.startsWith("text/")) {
+    return parseCsvMatrix(await file.text());
+  }
+  const XLSX = await import("xlsx");
+  const book = XLSX.read(await file.arrayBuffer(), { type: "array" });
+  const sheet = book.Sheets[book.SheetNames[0]];
+  return XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: "" }) as string[][];
+}
+
+function downloadBlob(filename: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function downloadCsv(filename: string, rows: Record<string, string>[]) {
+  if (rows.length === 0) return;
+  const headers = Object.keys(rows[0]);
+  const body = rows.map((row) => headers.map((header) => `"${String(row[header] ?? "").replace(/"/g, '""')}"`).join(","));
+  downloadBlob(filename, new Blob([`\uFEFF${headers.join(",")}\r\n${body.join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
+}
+
+async function downloadXlsx(filename: string, rows: Record<string, string>[]) {
+  const XLSX = await import("xlsx");
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), "Titles");
+  const bytes = XLSX.write(book, { bookType: "xlsx", type: "array" });
+  downloadBlob(filename, new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+}
+
+function sampleBundle() {
+  const product = {
+    vpn: "WS17",
+    brand: "OxGord",
+    category: "Wheel Skins",
+    attributes: { Size: '17"', Style: "Snap-On", Color: "Black", Product: "Rim Covers", Pack: "4-Pack" },
+  };
+  const other = {
+    vpn: "WS18",
+    brand: "OxGord",
+    category: "Wheel Skins",
+    attributes: { Size: '17"', Style: "Snap-On", Color: "Chrome", Product: "Hubcaps", Pack: "4-Pack" },
+  };
+  const fitment = [2025, 2026].flatMap((year) => [
+    { part: "WS17", make: "Nissan", model: "Frontier", trim: "SV", year },
+    { part: "WS18", make: "Nissan", model: "Frontier", trim: "SV", year },
+  ]);
+  const vehicles = [{ year: 2025, make: "Nissan", model: "Frontier", submodel: "SV", bodyType: "Truck", vehicleType: "Truck" }];
+  const preset = defaultPreset("Wheel Skins");
+  const base = {
+    marketplace: "amazon" as const,
+    product: other,
+    fitment: fitment.filter((row) => row.part === "WS18"),
+    vehicles,
+    preset,
+    fitmentMode: "specific" as const,
+    checkedAttributes: ["Size", "Style", "Color", "Product", "Pack"],
+    existingTitles: [],
+    batchTitles: [],
+  };
+  const titles = renderedTitles(base).map((title) => ({
+    brand: "Fuel Rider",
+    sku: "FR-WS18",
+    marketplace: "Amazon",
+    title,
+  }));
+  return { products: [product, other], fitment, vehicles, titles, presets: [preset] };
+}
+
+export default function TitleGeneratorPanel() {
+  const [section, setSection] = useState<"ingest" | "generate" | "titles" | "dupes">("ingest");
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [bucket, setBucket] = useState("");
+  const [products, setProducts] = useState<ProductUpload[]>([]);
+  const [fitment, setFitment] = useState<FitmentUpload[]>([]);
+  const [vehicles, setVehicles] = useState<VehicleUpload[]>([]);
+  const [titles, setTitles] = useState<TitleUpload[]>([]);
+  const [presets, setPresets] = useState<TitlePreset[]>([]);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [category, setCategory] = useState("Wheel Skins");
+  const [checked, setChecked] = useState<string[]>(["Size", "Style", "Color", "Product", "Pack"]);
+  const [vpn, setVpn] = useState("WS17");
+  const [marketplace, setMarketplace] = useState<MarketplaceId>("amazon");
+  const [customTitle, setCustomTitle] = useState(150);
+  const [customHighlights, setCustomHighlights] = useState(0);
+  const [bulkRows, setBulkRows] = useState<Record<string, string>[]>([]);
+  const [message, setMessage] = useState("");
+  const dragIndex = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    getTitleStoreStatus().then(async (status) => {
+      setConfigured(status.configured);
+      setBucket(status.bucket);
+      if (!status.configured) {
+        setMessage("Data bucket not configured. Uploads stay in this session until the bucket env vars are set.");
+        return;
+      }
+      const [loadedProducts, loadedFitment, loadedVehicles, loadedTitles, loadedPresets] = await Promise.all([
+        readTitleDataset("products"),
+        readTitleDataset("fitment"),
+        readTitleDataset("vehicles"),
+        readTitleDataset("titles"),
+        readTitleDataset("presets"),
+      ]);
+      setProducts(Array.isArray(loadedProducts) ? loadedProducts as ProductUpload[] : []);
+      setFitment(Array.isArray(loadedFitment) ? loadedFitment as FitmentUpload[] : []);
+      setVehicles(Array.isArray(loadedVehicles) ? loadedVehicles as VehicleUpload[] : []);
+      setTitles(Array.isArray(loadedTitles) ? loadedTitles as TitleUpload[] : []);
+      setPresets(Array.isArray(loadedPresets) ? loadedPresets as TitlePreset[] : []);
+    }).catch(() => setMessage("Could not reach title storage."));
+  }, []);
+
+  const preset = presets.find((item) => item.category.toLowerCase() === category.toLowerCase()) || defaultPreset(category);
+  const columns = useMemo(() => attributeColumns(products, category), [products, category]);
+  const limits = limitsFor(marketplace, { title: customTitle, highlights: customHighlights });
+
+  const preview = useMemo(() => {
+    const product = products.find((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase());
+    if (!product) return null;
+    return generateTitle({
+      marketplace,
+      customLimits: limits,
+      product,
+      fitment: fitment.filter((row) => row.part.toLowerCase() === product.vpn.toLowerCase()),
+      vehicles,
+      preset,
+      fitmentMode: "specific",
+      checkedAttributes: checked,
+      existingTitles: titles,
+      batchTitles: [],
+    });
+  }, [products, vpn, fitment, vehicles, preset, checked, titles, marketplace, limits]);
+
+  async function persist(kind: Kind | "presets", rows: unknown[], mode: "replace" | "append") {
+    if (!configured) return;
+    const result = await writeTitleDataset(kind, rows, mode);
+    if (!result.ok) setMessage(result.error);
+  }
+
+  async function onUpload(kind: Kind, file: File) {
+    const matrix = await matrixFromFile(file);
+    const parsed = kind === "products" ? parseProductMatrix(matrix)
+      : kind === "fitment" ? parseFitmentMatrix(matrix)
+      : kind === "vehicles" ? parseVehicleMatrix(matrix)
+      : parseTitleMatrix(matrix);
+    setPending({ kind, rows: parsed.rows, invalid: parsed.invalid, notes: parsed.notes, label: file.name });
+  }
+
+  async function commit(mode: "replace" | "append") {
+    if (!pending) return;
+    const apply = <T,>(current: T[]) => (mode === "replace" ? pending.rows as T[] : [...current, ...(pending.rows as T[])]);
+    if (pending.kind === "products") {
+      const next = apply(products);
+      setProducts(next);
+      await persist("products", next, "replace");
+    } else if (pending.kind === "fitment") {
+      const next = apply(fitment);
+      setFitment(next);
+      await persist("fitment", next, "replace");
+    } else if (pending.kind === "vehicles") {
+      const next = apply(vehicles);
+      setVehicles(next);
+      await persist("vehicles", next, "replace");
+    } else {
+      const next = apply(titles);
+      setTitles(next);
+      await persist("titles", next, "replace");
+    }
+    setMessage(`${mode === "replace" ? "Replaced" : "Appended"} ${pending.rows.length} ${pending.kind} rows${configured ? "" : " in this session"}.`);
+    setPending(null);
+  }
+
+  function loadSample() {
+    const sample = sampleBundle();
+    setProducts(sample.products);
+    setFitment(sample.fitment);
+    setVehicles(sample.vehicles);
+    setTitles(sample.titles);
+    setPresets(sample.presets);
+    setCategory("Wheel Skins");
+    setVpn("WS17");
+    setChecked(["Size", "Style", "Color", "Product", "Pack"]);
+    setSection("generate");
+    setMessage("Sample Wheel Skins loaded in this session. WS18 collides with every Fuel Rider variant.");
+  }
+
+  function updatePreset(next: TitlePreset) {
+    const rest = presets.filter((item) => item.category.toLowerCase() !== next.category.toLowerCase());
+    const all = [...rest, next];
+    setPresets(all);
+    if (configured) void persist("presets", all, "replace");
+  }
+
+  function moveItem(index: number, direction: -1 | 1) {
+    const items = [...preset.items];
+    const target = index + direction;
+    if (target < 0 || target >= items.length) return;
+    const [item] = items.splice(index, 1);
+    items.splice(target, 0, item);
+    updatePreset({ ...preset, items });
+  }
+
+  async function runBulk(file: File) {
+    const parsed = parseBulkMatrix(await matrixFromFile(file));
+    const batch: ExistingTitle[] = [];
+    const output = parsed.rows.map((row: BulkUpload) => {
+      const product = products.find((item) => item.vpn.toLowerCase() === row.vpn.toLowerCase());
+      const rowFitment = fitment.filter((item) => item.part.toLowerCase() === row.vpn.toLowerCase());
+      const rowPreset = presets.find((item) => item.category.toLowerCase() === (product?.category || "").toLowerCase()) || defaultPreset(product?.category || category);
+      const result = generateTitle({
+        marketplace: marketId(row.marketplace),
+        customLimits: { title: customTitle, highlights: customHighlights },
+        product: product || { vpn: "", brand: row.brand, category, attributes: {} },
+        fitment: rowFitment,
+        vehicles,
+        preset: rowPreset,
+        fitmentMode: row.fitmentMode,
+        checkedAttributes: attributeColumns(products, product?.category || category),
+        existingTitles: titles,
+        batchTitles: batch,
+      });
+      if (result.title) batch.push({ brand: row.brand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
+      const flags = [result.status === "OK" ? "" : result.status, result.notes].filter(Boolean).join("; ");
+      return {
+        Marketplace: row.marketplace,
+        Brand: row.brand || product?.brand || "",
+        "Marketplace SKU": row.sku,
+        VPN: row.vpn,
+        Fitment: row.fitmentMode,
+        Output: result.title ? "OK" : result.status,
+        Title: result.title,
+        Highlights: result.highlights,
+        Notes: flags,
+      };
+    });
+    setBulkRows(output);
+    setSection("generate");
+  }
+
+  const pairs = useMemo(() => {
+    const found: { left: TitleUpload; right: TitleUpload }[] = [];
+    for (let i = 0; i < titles.length; i++) {
+      for (let j = i + 1; j < titles.length; j++) {
+        if (titlesCollide(titles[i].title, titles[j].title)) found.push({ left: titles[i], right: titles[j] });
+      }
+    }
+    return found;
+  }, [titles]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Title Generator</h2>
+        <p className="mt-1 text-sm text-slate-500">Build marketplace titles from product attributes and SEMA fitment, without repeating another brand&apos;s title.</p>
+      </div>
+      {configured && bucket ? <p className="text-xs text-slate-500">Stored in {bucket}</p> : null}
+      {configured === false ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+          Data bucket not configured. Set DATA_B2_BUCKET, DATA_B2_KEY_ID, and DATA_B2_APP_KEY. The generator still runs on a sample or files uploaded in this session.
+          <button type="button" className="ml-3 font-semibold underline" onClick={loadSample}>Load sample</button>
+        </div>
+      ) : null}
+      {message ? <p className="text-sm text-slate-600">{message}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {(["ingest", "generate", "titles", "dupes"] as const).map((id) => (
+          <button key={id} type="button" onClick={() => setSection(id)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${section === id ? "bg-blue-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}>
+            {id === "ingest" ? "Ingestion" : id === "generate" ? "Generator" : id === "titles" ? "Existing titles" : "Duplicates"}
+          </button>
+        ))}
+      </div>
+
+      {section === "ingest" ? (
+        <div className="grid gap-4 lg:grid-cols-3">
+          {([
+            ["products", "Product rows", "VPN, brand, category, and attribute columns"],
+            ["fitment", "SEMA fitment", "Part, make, model, trim, years"],
+            ["vehicles", "ACES vehicles", "Year, Make, Model, VehicleType, BodyType"],
+          ] as const).map(([kind, title, help]) => (
+            <Card key={kind} className="space-y-3 p-5">
+              <h3 className="font-semibold text-slate-800">{title}</h3>
+              <p className="text-xs text-slate-500">{help}</p>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
+                <UploadCloud className="h-4 w-4" /> Upload CSV/XLSX
+                <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void onUpload(kind, file); }} />
+              </label>
+              <p className="text-xs text-slate-500">{kind === "products" ? products.length : kind === "fitment" ? fitment.length : vehicles.length} stored</p>
+            </Card>
+          ))}
+          {pending ? (
+            <Card className="space-y-3 p-5 lg:col-span-3">
+              <h3 className="font-semibold text-slate-800">Preview {pending.label}</h3>
+              <p className="text-sm text-slate-600">{pending.rows.length} valid rows, {pending.invalid} invalid. {pending.kind === "fitment" ? `${(pending.rows as FitmentUpload[]).filter((row) => !products.some((product) => product.vpn.toLowerCase() === row.part.toLowerCase())).length} rows do not match a product VPN.` : ""} {pending.notes.join(" ")}</p>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <tbody>
+                    {pending.rows.slice(0, 6).map((row, index) => (
+                      <tr key={index} className="border-t border-slate-100">
+                        <td className="p-2 font-mono text-slate-700">{JSON.stringify(row)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex gap-2">
+                <Button onClick={() => void commit("replace")}>Replace</Button>
+                <Button variant="outline" onClick={() => void commit("append")}>Append</Button>
+                <Button variant="secondary" onClick={() => setPending(null)}>Cancel</Button>
+              </div>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
+
+      {section === "generate" ? (
+        <div className="space-y-4">
+          <Card className="space-y-4 p-5">
+            <div className="flex flex-wrap gap-3">
+              <label className="text-sm text-slate-600">Category
+                <input className="mt-1 block rounded-lg border border-slate-300 px-3 py-2" value={category} onChange={(event) => setCategory(event.target.value)} />
+              </label>
+              <label className="text-sm text-slate-600">Marketplace
+                <select className="mt-1 block rounded-lg border border-slate-300 px-3 py-2" value={marketplace} onChange={(event) => setMarketplace(event.target.value as MarketplaceId)}>
+                  {MARKETPLACES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </select>
+              </label>
+              {marketplace === "custom" ? (
+                <>
+                  <label className="text-sm text-slate-600">Title limit
+                    <input type="number" className="mt-1 block w-24 rounded-lg border border-slate-300 px-3 py-2" value={customTitle} onChange={(event) => setCustomTitle(Number(event.target.value))} />
+                  </label>
+                  <label className="text-sm text-slate-600">Highlights limit
+                    <input type="number" className="mt-1 block w-24 rounded-lg border border-slate-300 px-3 py-2" value={customHighlights} onChange={(event) => setCustomHighlights(Number(event.target.value))} />
+                  </label>
+                </>
+              ) : null}
+            </div>
+            <div className="space-y-2">
+              {preset.items.map((item, index) => (
+                <div key={item.id} draggable onDragStart={() => { dragIndex.current = index; }} onDragOver={(event) => event.preventDefault()} onDrop={() => {
+                  const from = dragIndex.current;
+                  dragIndex.current = null;
+                  if (from === null || from === index) return;
+                  const items = [...preset.items];
+                  const [moved] = items.splice(from, 1);
+                  items.splice(index, 0, moved);
+                  updatePreset({ ...preset, items });
+                }} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-sm">
+                  <GripVertical className="h-4 w-4 text-slate-400" />
+                  <span className="w-28 font-medium text-slate-800">{item.label}</span>
+                  <select aria-label={`${item.label} kind`} value={item.kind} onChange={(event) => {
+                    const items = preset.items.map((entry) => entry.id === item.id ? { ...entry, kind: event.target.value as PresetItem["kind"] } : entry);
+                    updatePreset({ ...preset, items });
+                  }} className="rounded-md border border-slate-300 bg-white px-2 py-1">
+                    <option value="T">T title</option>
+                    <option value="TH">TH title then highlights</option>
+                    <option value="O">O optional</option>
+                  </select>
+                  <label className="flex items-center gap-1 text-xs text-slate-600">
+                    <input type="checkbox" checked={!!item.highlightsFirst} onChange={(event) => {
+                      const items = preset.items.map((entry) => entry.id === item.id ? { ...entry, highlightsFirst: event.target.checked } : entry);
+                      updatePreset({ ...preset, items });
+                    }} /> Highlights first
+                  </label>
+                  <button type="button" className="text-xs text-slate-500" onClick={() => moveItem(index, -1)}>Up</button>
+                  <button type="button" className="text-xs text-slate-500" onClick={() => moveItem(index, 1)}>Down</button>
+                </div>
+              ))}
+            </div>
+            <label className="block text-sm text-slate-600">Keyword phrases
+              <input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" value={preset.phrases.join(", ")} onChange={(event) => updatePreset({ ...preset, phrases: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) })} />
+            </label>
+            <div className="flex flex-wrap gap-3 text-sm">
+              {columns.map((column) => (
+                <label key={column} className="flex items-center gap-1">
+                  <input type="checkbox" checked={checked.includes(column)} onChange={(event) => setChecked((current) => event.target.checked ? [...current, column] : current.filter((item) => item !== column))} />
+                  {column}
+                </label>
+              ))}
+            </div>
+            <label className="block text-sm text-slate-600">VPN preview
+              <input className="mt-1 w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2" value={vpn} onChange={(event) => setVpn(event.target.value)} />
+            </label>
+            {preview ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+                <p className="font-medium text-slate-900">{preview.title || "—"}</p>
+                <p className="mt-1 text-slate-500">{preview.title.length}/{limits.title} title characters</p>
+                {limits.highlights > 0 ? <p className="mt-2 text-slate-700">{preview.highlights || "No highlights"} <span className="text-slate-500">({preview.highlights.length}/{limits.highlights})</span></p> : null}
+                {preview.notes ? <p className="mt-2 font-medium text-red-700">{preview.notes}</p> : null}
+              </div>
+            ) : <p className="text-sm text-slate-500">No product for that VPN.</p>}
+          </Card>
+          <Card className="space-y-3 p-5">
+            <h3 className="font-semibold text-slate-800">Bulk requests</h3>
+            <p className="text-xs text-slate-500">Columns: Marketplace, Brand, Marketplace SKU, VPN, Fitment Specific/Universal.</p>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
+              <UploadCloud className="h-4 w-4" /> Upload request sheet
+              <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void runBulk(file); }} />
+            </label>
+            {bulkRows.length > 0 ? (
+              <>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => downloadCsv("title-generator.csv", bulkRows)}><Download className="mr-2 h-4 w-4" /> CSV</Button>
+                  <Button variant="outline" onClick={() => void downloadXlsx("title-generator.xlsx", bulkRows)}><FileSpreadsheet className="mr-2 h-4 w-4" /> XLSX</Button>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full min-w-[760px] text-left text-xs">
+                    <thead className="bg-slate-50"><tr>{Object.keys(bulkRows[0]).map((header) => <th key={header} className="p-2">{header}</th>)}</tr></thead>
+                    <tbody>
+                      {bulkRows.map((row, index) => (
+                        <tr key={index} className="border-t border-slate-100">
+                          {Object.entries(row).map(([key, value]) => <td key={key} className={`p-2 ${value.startsWith("Duplicate") || value.includes("Missing") || value.includes("No data") || value.includes("Mandatory") ? "font-semibold text-red-700" : "text-slate-700"}`}>{value}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : null}
+          </Card>
+        </div>
+      ) : null}
+
+      {section === "titles" ? (
+        <Card className="space-y-3 p-5">
+          <h3 className="font-semibold text-slate-800">Existing titles</h3>
+          <p className="text-sm text-slate-500">OxGord, Fuel Rider, and MotorUp America are checked against each other. Same-brand titles are allowed.</p>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
+            <UploadCloud className="h-4 w-4" /> Upload titles CSV/XLSX
+            <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void onUpload("titles", file); }} />
+          </label>
+          <p className="text-xs text-slate-500">{titles.length} stored</p>
+          {pending?.kind === "titles" ? (
+            <div className="space-y-2">
+              <p className="text-sm">{pending.rows.length} valid, {pending.invalid} invalid. {pending.notes.join(" ")}</p>
+              <div className="flex gap-2">
+                <Button onClick={() => void commit("replace")}>Replace</Button>
+                <Button variant="outline" onClick={() => void commit("append")}>Append</Button>
+              </div>
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {section === "dupes" ? (
+        <Card className="space-y-3 p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-semibold text-slate-800">Cross-brand duplicates</h3>
+            <Button variant="outline" onClick={() => downloadCsv("title-duplicates.csv", pairs.map((pair) => ({
+              brand_a: pair.left.brand, sku_a: pair.left.sku, title_a: pair.left.title,
+              brand_b: pair.right.brand, sku_b: pair.right.sku, title_b: pair.right.title,
+            })))}>Export</Button>
+          </div>
+          <p className="text-sm text-slate-500">{pairs.length} pairs</p>
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <tbody>
+                {pairs.slice(0, 50).map((pair, index) => (
+                  <tr key={index} className="border-t border-slate-100">
+                    <td className="p-2 font-medium text-slate-800">{pair.left.brand} {pair.left.sku}</td>
+                    <td className="p-2 text-slate-600">{pair.left.title}</td>
+                    <td className="p-2 font-medium text-slate-800">{pair.right.brand} {pair.right.sku}</td>
+                    <td className="p-2 text-slate-600">{pair.right.title}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

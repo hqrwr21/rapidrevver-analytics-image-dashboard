@@ -29,6 +29,17 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
+## Title Generator data bucket
+
+The Title Generator stores products, SEMA fitment, ACES vehicles, presets, and existing titles in a private Backblaze B2 bucket. Create that bucket, then set:
+
+- `DATA_B2_BUCKET` — the new private bucket name
+- `DATA_B2_KEY_ID` — application key id with read/write on that bucket
+- `DATA_B2_APP_KEY` — the application key
+- `DATA_B2_ENDPOINT` — optional. Falls back to `B2_DATA_ENDPOINT`, then `B2_IMAGE_ENDPOINT`. Region still uses `B2_REGION` (default `us-west-004`)
+
+Objects live under `products/`, `fitment/`, `vehicles/`, `presets/`, and `titles/`, with a timestamped copy in `backups/` on every replace. If these variables are missing, the tab still opens and shows “Data bucket not configured”; generation works on files kept in the browser session.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
