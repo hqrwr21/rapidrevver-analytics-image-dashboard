@@ -1,0 +1,36 @@
+  <div class="panel hub-sec" id="hubSecGen" style="display:none;">
+    <div class="panel-head">
+      <h2 style="display:flex; align-items:center; gap:10px;">&#9998; Title &amp; Highlights Generator <span id="genCount" style="color:var(--text-muted); font-weight:400;"></span></h2>
+      <div class="hub-lvl-actions"><span class="note" id="genSaved"></span></div>
+    </div>
+    <div class="hub-vl" id="genBulk">
+      <div class="hub-vl-h4" style="margin-top:0;">&#8679; Bulk request <span class="note" style="font-weight:400;">— one row per listing; each row uses its category's preset (below)</span>
+        <a href="#" class="hub-gs-link" id="genBkTpl" style="margin-left:auto;">Download blank template</a></div>
+      <div class="gen-step" style="margin:6px 0 10px;">
+        <span class="gen-step-label">Custom marketplaces</span>
+        <label class="note">Title limit <input type="number" id="genBkTitleMax" min="0" max="2000" value="0" style="width:70px;"></label>
+        <label class="rpt-check"><input type="checkbox" id="genBkHlOn" checked> Highlights</label>
+        <label class="note">Highlights limit <input type="number" id="genBkHlMax" min="0" max="2000" value="0" style="width:70px;"></label>
+        <span class="note">(any marketplace other than Amazon / eBay / Walmart; 0 = no limit)</span>
+      </div>
+      <div class="hub-upl-row">
+        <div class="field">
+          <label for="genBkFile">Request file (.xlsx / .csv)</label>
+          <input type="file" id="genBkFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        </div>
+        <button class="btn-primary" id="btnGenBkUp" type="button">Upload Request</button>
+        <button class="btn-link hub-lvl-btn" id="btnGenBkRerun" type="button" disabled>&#8635; Rerun last request</button>
+      </div>
+      <div class="note hub-upl-status" id="genBkStatus"></div>
+      <div class="note" style="margin-bottom:8px;">Columns: <b>A</b> Output (filled in: <i>Title 72/75 · Highlights 118/125</i>, <i>Missing fitment</i>, or <i>No data</i>) · <b>B</b> Marketplace · <b>C</b> Brand · <b>D</b> Marketplace SKU · <b>E</b> VPN · <b>F</b> Fitment (<i>Specific</i> / <i>Universal</i>; blank = Specific) · <b>G</b> Title · <b>H</b> Highlights (both filled in) · <b>I</b> Notes. The blank template has dropdowns for Marketplace, Brand and Fitment (a custom marketplace or brand name can be typed). Headers are matched by name, so the order can change. Limits: <b>Amazon</b> title 75 + highlights 125 (one line) · <b>eBay</b> title 80 · <b>Walmart</b> title 150 (eBay / Walmart have no highlights) · <b>Custom</b> as typed above. <b>Specific</b> rows need SEMA fitment — without it the row is “Missing fitment” and not generated. Each row uses the <b>preset</b> of its VPN's category (unsaved changes included) with its own marketplace, brand and fitment; a category with no preset uses Brand, Category, Fitment. The last request is remembered: change a preset or the settings above, then <b>&#8635; Rerun last request</b> — no need to upload again. Its part numbers also show in the Preview below (“Requested part numbers”).</div>
+      <div id="genBkResult"></div>
+    </div>
+    <div class="note" style="margin-bottom:10px;">Pick a <strong>category</strong> (marketplace, brand and fitment come from each request row), then tick what goes into the listing and add any extra <strong>keywords</strong>. The checklist only offers attributes that have data for that category's VPNs (vendor data, our system and the SEMA fitment). Put everything in one priority order: drag, use &#9650;&#9660;, or type the position number. The <strong>title</strong> fills in that order while it fits; whatever doesn't fit goes to the <strong>highlights</strong> (Amazon, or Custom with highlights on). <strong>Fitment</strong> stays in the title when it fits, shortened if needed (trims &rarr; models, merging whatever shares the same years); if it's still too long it moves to the highlights (down to makes). Leftover title room goes to more fitment detail first, then to the longer forms (17" &rarr; 17 inch). The setup is saved as a <strong>preset</strong>; each category uses one (several categories can share it), for every marketplace with its own limits. Fitment items apply to Specific rows and the universal phrase to Universal rows.</div>
+    <div class="gen-steps" id="genSteps"></div>
+    <div id="genBody"></div>
+    <div class="gen-actions" id="genActions" style="display:none;">
+      <button class="btn-link hub-lvl-btn" id="btnGenDl" type="button">&#11123; Download titles &amp; highlights (.xlsx)</button>
+      <span class="note" id="genDlNote"></span>
+    </div>
+    <div class="note hub-upl-status" id="genStatus"></div>
+  </div>
