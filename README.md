@@ -43,7 +43,7 @@ Optional:
 - `DATA_B2_KEY_ID` and `DATA_B2_APP_KEY` — only if the title store should not reuse the existing image key (`B2_IMAGE_KEY_ID` / `B2_IMAGE_APP_KEY`).
 - `DATA_B2_ENDPOINT` — only to override the current fallback: `B2_DATA_ENDPOINT`, then `B2_IMAGE_ENDPOINT`, then `https://s3.us-west-004.backblazeb2.com`. Region still uses `B2_REGION` (default `us-west-004`).
 
-Objects are written only under `title-data/products/`, `title-data/fitment/`, `title-data/vehicles/`, `title-data/presets/`, `title-data/titles/`, and `title-data/backups/`. The store refuses to read, list, write, copy, or delete any key outside that prefix. Because the bucket is public, the app never builds or shows an object URL; every read uses the key on the server. If `DATA_B2_BUCKET` is missing, the tab still opens and shows “Data bucket not configured”; generation works on files kept in the browser session.
+Objects are written only under `title-data/products/`, `title-data/fitment/`, `title-data/vehicles/`, `title-data/presets/`, `title-data/titles/`, and `title-data/backups/`. The store refuses to read, list, write, copy, or delete any key outside that prefix. Because the bucket is public, the app never builds or shows an object URL; every read uses the key on the server. If `DATA_B2_BUCKET` is missing, the tab still opens and shows “Data bucket not configured”; generation works on files kept in the browser session. The files and columns to upload are listed in `docs/title-generator-data.md`.
 
 ## Deploy on Vercel
 

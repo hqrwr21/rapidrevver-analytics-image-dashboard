@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { titlesCollide, findCollision, normalizeTitle } from "./duplicates.ts";
-import { defaultPreset, genYrText, generateTitle, chevy, renderedTitles } from "./generate.ts";
+import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs } from "./duplicates.ts";
+import { checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes } from "./generate.ts";
 import type { GenerateInput } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
 
@@ -139,5 +139,53 @@ describe("cross-brand duplicates", () => {
     assert.equal(again.title, first.title);
     assert.equal(again.notes, "");
     assert.equal(findCollision(first.title, "OxGord", [{ brand: "OxGord", sku: "OX-9", marketplace: "Amazon", title: first.title }], []), null);
+  });
+
+  it("reports only cross-brand pairs", () => {
+    const pairs = crossBrandDuplicatePairs([
+      { brand: "OxGord", sku: "A", title: "Black Rim Covers" },
+      { brand: "OxGord", sku: "B", title: "Black Rim Covers" },
+      { brand: "MotorUp America", sku: "C", title: "black rim covers" },
+    ]);
+    assert.equal(pairs.length, 2);
+    assert.equal(pairs.every((pair) => pair.left.brand !== pair.right.brand), true);
+  });
+});
+
+describe("marketplace limits and unicode", () => {
+  it("keeps eBay at 80 and Walmart at 150 with no highlights", () => {
+    assert.deepEqual(limitsFor("ebay"), { title: 80, highlights: 0 });
+    assert.deepEqual(limitsFor("walmart"), { title: 150, highlights: 0 });
+    const ebay = generateTitle(wheelInput({ marketplace: "ebay" }));
+    const walmart = generateTitle(wheelInput({ marketplace: "walmart" }));
+    assert.ok(ebay.title.length <= 80);
+    assert.equal(ebay.highlights, "");
+    assert.ok(walmart.title.length <= 150);
+    assert.equal(walmart.highlights, "");
+  });
+
+  it("keeps unicode attribute text in the title", () => {
+    const result = generateTitle(wheelInput({
+      marketplace: "custom",
+      customLimits: { title: 200, highlights: 0 },
+      product: {
+        vpn: "WS17",
+        brand: "OxGord",
+        category: "Wheel Skins",
+        attributes: { Size: "17\"", Style: "Snap-On", Color: "Azul", Product: "轮毂罩", Pack: "4-Pack" },
+      },
+    }));
+    assert.match(result.title, /轮毂罩/);
+  });
+
+  it("does not repeat the same status in the notes", () => {
+    assert.equal(resultNotes("No data", "No data"), "No data");
+    assert.equal(resultNotes("OK", ""), "");
+    assert.equal(resultNotes("OK", "Duplicate of Fuel Rider FR-1"), "Duplicate of Fuel Rider FR-1");
+  });
+
+  it("uses the checklist for the open category only", () => {
+    assert.deepEqual(checkedForBulk("Wheel Skins", "Wheel Skins", ["Color"], ["Color", "Pack"]), ["Color"]);
+    assert.deepEqual(checkedForBulk("Wheel Skins", "Hubcaps", ["Color"], ["Color", "Pack"]), ["Color", "Pack"]);
   });
 });

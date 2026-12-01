@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 export type DatasetName = "products" | "fitment" | "vehicles" | "presets" | "titles";
 
@@ -16,6 +16,14 @@ const DEFAULT_PREFIX = "title-data";
 type CacheEntry = { at: number; body: string };
 const cache = new Map<string, CacheEntry>();
 const CACHE_MS = 30_000;
+
+function cacheKey(bucket: string, key: string): string {
+  return `${bucket}\n${key}`;
+}
+
+export function clearTitleDataCache(): void {
+  cache.clear();
+}
 
 type TitleCommandInput = {
   Bucket?: string;
@@ -133,9 +141,9 @@ function client(): S3Client {
   });
 }
 
-async function sendGuarded(command: GetObjectCommand | PutObjectCommand) {
+async function sendGuarded(command: GetObjectCommand | PutObjectCommand | DeleteObjectCommand | ListObjectsV2Command) {
   assertTitleCommand(command.input);
-  return client().send(command);
+  return client().send(command as never);
 }
 
 function encode(data: unknown): { body: string; extension: "json" | "ndjson" } {
@@ -154,18 +162,35 @@ function decode(body: string, extension: string): unknown {
 
 async function readKey(bucket: string, key: string): Promise<string | null> {
   assertTitleObjectKey(key);
-  const hit = cache.get(key);
+  const hit = cache.get(cacheKey(bucket, key));
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.body;
   try {
-    const response = await sendGuarded(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const response = await sendGuarded(new GetObjectCommand({ Bucket: bucket, Key: key })) as { Body?: { transformToString: () => Promise<string> } };
     const body = await response.Body?.transformToString();
     if (!body) return null;
-    cache.set(key, { at: Date.now(), body });
+    cache.set(cacheKey(bucket, key), { at: Date.now(), body });
     return body;
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Refusing")) throw error;
     return null;
   }
+}
+
+export async function listTitleKeys(): Promise<string[]> {
+  const status = titleStoreStatus();
+  if (!status.configured) return [];
+  const keys: string[] = [];
+  let token: string | undefined;
+  do {
+    const page = await sendGuarded(new ListObjectsV2Command({
+      Bucket: status.bucket,
+      Prefix: status.prefix,
+      ContinuationToken: token,
+    })) as { Contents?: { Key?: string }[]; IsTruncated?: boolean; NextContinuationToken?: string };
+    for (const item of page.Contents || []) if (item.Key) keys.push(item.Key);
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return keys;
 }
 
 export async function loadDataset(name: DatasetName): Promise<unknown> {
@@ -195,6 +220,8 @@ export async function saveDataset(name: DatasetName, data: unknown, mode: "repla
   const current = new PutObjectCommand({ Bucket: status.bucket, Key: keys.current, Body: encoded.body, ContentType: "application/json" });
   await sendGuarded(backup);
   await sendGuarded(current);
-  cache.set(keys.current, { at: Date.now(), body: encoded.body });
-  cache.delete(datasetKeys(name, encoded.extension === "json" ? "ndjson" : "json").current);
+  const other = datasetKeys(name, encoded.extension === "json" ? "ndjson" : "json").current;
+  await sendGuarded(new DeleteObjectCommand({ Bucket: status.bucket, Key: other }));
+  cache.set(cacheKey(status.bucket, keys.current), { at: Date.now(), body: encoded.body });
+  cache.delete(cacheKey(status.bucket, other));
 }

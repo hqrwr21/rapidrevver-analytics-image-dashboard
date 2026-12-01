@@ -1,0 +1,133 @@
+# Title Generator files Harry supplies
+
+Headers are matched after trimming, lowercasing, and removing spaces, punctuation, and symbols. `Part Number`, `part_number`, and `part-number` are the same column. Any other column is kept as an attribute on a product row. Blank rows are skipped. A data row missing a required value is counted as invalid and is not saved.
+
+## Product rows
+
+Required:
+
+| Column | Accepted headers |
+| --- | --- |
+| VPN | `VPN`, `Part`, `Part Number`, `Part No`, `SKU` |
+
+Optional:
+
+| Column | Accepted headers |
+| --- | --- |
+| Brand | `Brand` |
+| Category | `Category`, `Cat` |
+| Attributes | Every other non-empty column, stored under the header text as uploaded |
+
+Example:
+
+```csv
+VPN,Brand,Category,Size,Style,Color,Product,Pack
+WS17,OxGord,Wheel Skins,17",Snap-On,Black,Rim Covers,4-Pack
+```
+
+## SEMA fitment
+
+Required:
+
+| Column | Accepted headers |
+| --- | --- |
+| Part | `Part`, `VPN`, `Part Number`, `Part No` |
+| Make | `Make` |
+| Model | `Model` |
+
+Optional:
+
+| Column | Accepted headers |
+| --- | --- |
+| Trim | `Trim`, `Submodel` |
+| Years | `Year`, `Years`, `Year Start` |
+
+A year cell may be one year (`2025`) or a range (`2025-2026`, `1998-02`). A range becomes one stored row per year. With no year column, or a blank year, the row is stored with year `0`.
+
+Example:
+
+```csv
+Part,Make,Model,Submodel,Years
+WS17,Nissan,Frontier,SV,2025-2026
+```
+
+## ACES vehicles
+
+Required:
+
+| Column | Accepted headers |
+| --- | --- |
+| Year | `Year` |
+| Make | `Make` |
+| Model | `Model` |
+
+Optional:
+
+| Column | Accepted headers |
+| --- | --- |
+| Vehicle type | `VehicleType`, `Type` |
+| Submodel | `Submodel`, `Trim` |
+| Body type | `BodyType`, `Body` |
+
+`BodyType` `Sport Utility` is read as SUV. `Van` stays Van, `Car` stays Car, and anything else is Truck.
+
+Example:
+
+```csv
+Year,Make,Model,VehicleType,Submodel,BodyType
+2025,Nissan,Frontier,Truck,SV,Sport Utility
+```
+
+## Existing titles
+
+Required:
+
+| Column | Accepted headers |
+| --- | --- |
+| Brand | `Brand` |
+| SKU | `SKU`, `Part`, `VPN`, `Part Number`, `Marketplace SKU` |
+| Title | `Title`, `Existing Title` |
+
+Optional:
+
+| Column | Accepted headers |
+| --- | --- |
+| Marketplace | `Marketplace`, `Channel` |
+
+OxGord, Fuel Rider, and MotorUp America are compared with each other. Two titles from the same brand are not reported as duplicates.
+
+Example:
+
+```csv
+Brand,Marketplace SKU,Marketplace,Title
+Fuel Rider,FR-1,Amazon,OxGord 17" Snap-On Black Rim Covers for 2025-2026 Nissan Frontier SV 4-Pack
+```
+
+## Bulk request
+
+Required:
+
+| Column | Accepted headers |
+| --- | --- |
+| VPN | `VPN`, `Part`, `Part Number` |
+
+Optional:
+
+| Column | Accepted headers | When the column is missing |
+| --- | --- | --- |
+| Marketplace | `Marketplace` | Amazon |
+| Brand | `Brand` | Blank, and the product row's brand is used |
+| Marketplace SKU | `Marketplace SKU`, `SKU` | Blank |
+| Fitment | `Fitment`, `Fitment Specific/Universal`, `Fitment Mode` | Specific. A value starting with `univ` is Universal |
+
+Example:
+
+```csv
+Marketplace,Brand,Marketplace SKU,VPN,Fitment Specific/Universal
+Amazon,OxGord,OX-WS17,WS17,Specific
+Walmart,MotorUp America,MU-1,WS17,Universal
+```
+
+## Where the files are stored
+
+Uploaded rows are saved in the `rapid-revver` bucket under `title-data/` (`products/`, `fitment/`, `vehicles/`, `presets/`, `titles/`, and `backups/`). The app reads them on the server and does not publish object links. Set `DATA_B2_BUCKET=rapid-revver`. The image Backblaze key and `https://s3.us-west-004.backblazeb2.com` are reused when the optional `DATA_B2_*` key and endpoint variables are unset.
