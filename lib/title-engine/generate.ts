@@ -361,6 +361,17 @@ export function generateTitle(input: GenerateInput): GenerateResult {
   };
 }
 
+/** Bulk rows in the open category honor the checklist. Other categories use every filled column. */
+/** Status and notes often repeat the same flag. Keep one copy. */
+export function resultNotes(status: string, notes: string): string {
+  return [...new Set([status === "OK" ? "" : status, notes].filter(Boolean))].join("; ");
+}
+
+export function checkedForBulk(activeCategory: string, rowCategory: string, checked: string[], available: string[]): string[] {
+  if (rowCategory.trim() && activeCategory.trim().toLowerCase() === rowCategory.trim().toLowerCase()) return checked;
+  return available;
+}
+
 export function attributeColumns(products: { category: string; attributes: Record<string, string> }[], category: string): string[] {
   const keys = new Set<string>();
   for (const product of products) {

@@ -71,6 +71,18 @@ export function titlesCollide(a: string, b: string): boolean {
   return tokenSimilarity(a, b) >= DUPLICATE_TOKEN_THRESHOLD;
 }
 
+/** Pairs whose brands differ. Same-brand titles are allowed to match. */
+export function crossBrandDuplicatePairs<T extends { brand: string; title: string }>(titles: T[]): { left: T; right: T }[] {
+  const found: { left: T; right: T }[] = [];
+  for (let i = 0; i < titles.length; i++) {
+    for (let j = i + 1; j < titles.length; j++) {
+      if (canonicalBrand(titles[i].brand) === canonicalBrand(titles[j].brand)) continue;
+      if (titlesCollide(titles[i].title, titles[j].title)) found.push({ left: titles[i], right: titles[j] });
+    }
+  }
+  return found;
+}
+
 export function findCollision(
   title: string,
   brand: string,

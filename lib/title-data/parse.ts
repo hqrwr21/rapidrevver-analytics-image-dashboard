@@ -53,7 +53,8 @@ function yearsOf(value: string): number[] {
   if (range) {
     const start = Number(range[1]);
     const endRaw = range[2];
-    const end = endRaw.length === 2 ? Number(String(start).slice(0, 2) + endRaw) : Number(endRaw);
+    let end = endRaw.length === 2 ? Number(String(start).slice(0, 2) + endRaw) : Number(endRaw);
+    if (endRaw.length === 2 && end < start) end += 100;
     const years: number[] = [];
     for (let year = Math.min(start, end); year <= Math.max(start, end); year++) years.push(year);
     return years;

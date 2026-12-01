@@ -6,12 +6,14 @@ import { getTitleStoreStatus, readTitleDataset, writeTitleDataset } from "../../
 import { Button, Card } from "../ui";
 import {
   attributeColumns,
+  checkedForBulk,
   defaultPreset,
   generateTitle,
   limitsFor,
   renderedTitles,
+  resultNotes,
 } from "../../../lib/title-engine/generate";
-import { titlesCollide } from "../../../lib/title-engine/duplicates";
+import { crossBrandDuplicatePairs } from "../../../lib/title-engine/duplicates";
 import type { ExistingTitle, MarketplaceId, PresetItem, TitlePreset } from "../../../lib/title-engine/types";
 import {
   parseBulkMatrix,
@@ -43,6 +45,12 @@ function marketId(value: string): MarketplaceId {
   if (text.includes("walmart")) return "walmart";
   if (text.includes("custom")) return "custom";
   return "amazon";
+}
+
+function takeFile(event: React.ChangeEvent<HTMLInputElement>, done: (file: File) => void) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (file) done(file);
 }
 
 async function matrixFromFile(file: File): Promise<string[][]> {
@@ -194,16 +202,25 @@ export default function TitleGeneratorPanel() {
   }
 
   async function onUpload(kind: Kind, file: File) {
-    const matrix = await matrixFromFile(file);
-    const parsed = kind === "products" ? parseProductMatrix(matrix)
-      : kind === "fitment" ? parseFitmentMatrix(matrix)
-      : kind === "vehicles" ? parseVehicleMatrix(matrix)
-      : parseTitleMatrix(matrix);
-    setPending({ kind, rows: parsed.rows, invalid: parsed.invalid, notes: parsed.notes, label: file.name });
+    try {
+      const matrix = await matrixFromFile(file);
+      const parsed = kind === "products" ? parseProductMatrix(matrix)
+        : kind === "fitment" ? parseFitmentMatrix(matrix)
+        : kind === "vehicles" ? parseVehicleMatrix(matrix)
+        : parseTitleMatrix(matrix);
+      setPending({ kind, rows: parsed.rows, invalid: parsed.invalid, notes: parsed.notes, label: file.name });
+      if (parsed.notes.length) setMessage(parsed.notes.join(" "));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not read that file");
+    }
   }
 
   async function commit(mode: "replace" | "append") {
     if (!pending) return;
+    if (pending.rows.length === 0) {
+      setMessage(pending.notes.join(" ") || "Nothing to save.");
+      return;
+    }
     const apply = <T,>(current: T[]) => (mode === "replace" ? pending.rows as T[] : [...current, ...(pending.rows as T[])]);
     if (pending.kind === "products") {
       const next = apply(products);
@@ -257,7 +274,16 @@ export default function TitleGeneratorPanel() {
   }
 
   async function runBulk(file: File) {
-    const parsed = parseBulkMatrix(await matrixFromFile(file));
+    let matrix: string[][];
+    try {
+      matrix = await matrixFromFile(file);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not read that file");
+      return;
+    }
+    const parsed = parseBulkMatrix(matrix);
+    if (parsed.notes.length) setMessage(parsed.notes.join(" "));
+    else if (parsed.invalid) setMessage(`${parsed.invalid} request row${parsed.invalid === 1 ? "" : "s"} skipped.`);
     const batch: ExistingTitle[] = [];
     const output = parsed.rows.map((row: BulkUpload) => {
       const product = products.find((item) => item.vpn.toLowerCase() === row.vpn.toLowerCase());
@@ -266,17 +292,19 @@ export default function TitleGeneratorPanel() {
       const result = generateTitle({
         marketplace: marketId(row.marketplace),
         customLimits: { title: customTitle, highlights: customHighlights },
-        product: product || { vpn: "", brand: row.brand, category, attributes: {} },
+        product: product
+          ? { ...product, brand: row.brand || product.brand }
+          : { vpn: "", brand: row.brand, category, attributes: {} },
         fitment: rowFitment,
         vehicles,
         preset: rowPreset,
         fitmentMode: row.fitmentMode,
-        checkedAttributes: attributeColumns(products, product?.category || category),
+        checkedAttributes: checkedForBulk(category, product?.category || "", checked, attributeColumns(products, product?.category || category)),
         existingTitles: titles,
         batchTitles: batch,
       });
       if (result.title) batch.push({ brand: row.brand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
-      const flags = [result.status === "OK" ? "" : result.status, result.notes].filter(Boolean).join("; ");
+      const flags = resultNotes(result.status, result.notes);
       return {
         Marketplace: row.marketplace,
         Brand: row.brand || product?.brand || "",
@@ -293,15 +321,7 @@ export default function TitleGeneratorPanel() {
     setSection("generate");
   }
 
-  const pairs = useMemo(() => {
-    const found: { left: TitleUpload; right: TitleUpload }[] = [];
-    for (let i = 0; i < titles.length; i++) {
-      for (let j = i + 1; j < titles.length; j++) {
-        if (titlesCollide(titles[i].title, titles[j].title)) found.push({ left: titles[i], right: titles[j] });
-      }
-    }
-    return found;
-  }, [titles]);
+  const pairs = useMemo(() => crossBrandDuplicatePairs(titles), [titles]);
 
   return (
     <div className="space-y-6">
@@ -337,7 +357,7 @@ export default function TitleGeneratorPanel() {
               <p className="text-xs text-slate-500">{help}</p>
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
                 <UploadCloud className="h-4 w-4" /> Upload CSV/XLSX
-                <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void onUpload(kind, file); }} />
+                <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void onUpload(kind, file))} />
               </label>
               <p className="text-xs text-slate-500">{kind === "products" ? products.length : kind === "fitment" ? fitment.length : vehicles.length} stored</p>
             </Card>
@@ -450,7 +470,7 @@ export default function TitleGeneratorPanel() {
             <p className="text-xs text-slate-500">Columns: Marketplace, Brand, Marketplace SKU, VPN, Fitment Specific/Universal.</p>
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
               <UploadCloud className="h-4 w-4" /> Upload request sheet
-              <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void runBulk(file); }} />
+              <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void runBulk(file))} />
             </label>
             {bulkRows.length > 0 ? (
               <>
@@ -482,12 +502,23 @@ export default function TitleGeneratorPanel() {
           <p className="text-sm text-slate-500">OxGord, Fuel Rider, and MotorUp America are checked against each other. Same-brand titles are allowed.</p>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
             <UploadCloud className="h-4 w-4" /> Upload titles CSV/XLSX
-            <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void onUpload("titles", file); }} />
+            <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void onUpload("titles", file))} />
           </label>
           <p className="text-xs text-slate-500">{titles.length} stored</p>
           {pending?.kind === "titles" ? (
             <div className="space-y-2">
               <p className="text-sm">{pending.rows.length} valid, {pending.invalid} invalid. {pending.notes.join(" ")}</p>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <tbody>
+                    {pending.rows.slice(0, 6).map((row, index) => (
+                      <tr key={index} className="border-t border-slate-100">
+                        <td className="p-2 font-mono text-slate-700">{JSON.stringify(row)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div className="flex gap-2">
                 <Button onClick={() => void commit("replace")}>Replace</Button>
                 <Button variant="outline" onClick={() => void commit("append")}>Append</Button>
@@ -506,7 +537,7 @@ export default function TitleGeneratorPanel() {
               brand_b: pair.right.brand, sku_b: pair.right.sku, title_b: pair.right.title,
             })))}>Export</Button>
           </div>
-          <p className="text-sm text-slate-500">{pairs.length} pairs</p>
+          <p className="text-sm text-slate-500">{pairs.length === 1 ? "1 pair" : `${pairs.length} pairs`}</p>
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-left text-xs">
               <tbody>
