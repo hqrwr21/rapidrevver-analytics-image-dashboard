@@ -10,8 +10,14 @@ export type PresetItem = {
   highlightsFirst?: boolean;
   /** Attribute key, "brand", "fitment", or "phrase". */
   source: string;
-  /** "{v}" "{n}" "{first}" with "|" alternatives. */
+  /** "{v}" "{n}" "{first}" with "|" alternatives. Empty string means the plain value. */
   format?: string;
+  /** Highlights wording. Empty string means the same words as the title. */
+  hlFormat?: string;
+  /** Keyword text, with "|" alternatives and {Attribute} tokens. */
+  text?: string;
+  /** Fitment lead-ins, most preferred first. */
+  fitWords?: string[];
 };
 
 export type TitlePreset = {
@@ -20,6 +26,8 @@ export type TitlePreset = {
   /** Extra keyword phrases the generator may swap in. */
   phrases: string[];
   leadIn: string;
+  /** Phrase used on Universal rows. Defaults to "Universal Fit". */
+  universalPhrase?: string;
 };
 
 export type ProductRow = {
@@ -56,6 +64,8 @@ export type ExistingTitle = {
 export type TitleLimits = {
   title: number;
   highlights: number;
+  /** Custom only. When true and highlights is 0, highlights have no character limit. */
+  highlightsOn?: boolean;
 };
 
 export type GenerateInput = {
@@ -77,5 +87,7 @@ export type GenerateResult = {
   title: string;
   highlights: string;
   notes: string;
+  /** Original bulk output cell, such as "Title 75/75 · Highlights 109/125". */
+  output: string;
   variants: string[];
 };
