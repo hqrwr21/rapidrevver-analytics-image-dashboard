@@ -12,7 +12,7 @@ import {
   limitsFor,
   renderedTitles,
 } from "../../../lib/title-engine/generate";
-import { crossBrandDuplicatePairs } from "../../../lib/title-engine/duplicates";
+import { createCollisionIndex, crossBrandDuplicatePairs } from "../../../lib/title-engine/duplicates";
 import type { ExistingTitle, MarketplaceId, PresetItem, TitlePreset } from "../../../lib/title-engine/types";
 import {
   parseBulkMatrix,
@@ -285,6 +285,7 @@ export default function TitleGeneratorPanel() {
     if (parsed.notes.length) setMessage(parsed.notes.join(" "));
     else if (parsed.invalid) setMessage(`${parsed.invalid} request row${parsed.invalid === 1 ? "" : "s"} skipped.`);
     const batch: ExistingTitle[] = [];
+    const existingIndex = createCollisionIndex(titles);
     const output = parsed.rows.map((row: BulkUpload) => {
       const product = products.find((item) => item.vpn.toLowerCase() === row.vpn.toLowerCase());
       const rowFitment = fitment.filter((item) => item.part.toLowerCase() === row.vpn.toLowerCase());
@@ -302,7 +303,7 @@ export default function TitleGeneratorPanel() {
         checkedAttributes: checkedForBulk(category, product?.category || "", checked, attributeColumns(products, product?.category || category)),
         existingTitles: titles,
         batchTitles: batch,
-      });
+      }, existingIndex);
       if (result.title) batch.push({ brand: row.brand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
       const flags = result.notes;
       return {
@@ -321,7 +322,19 @@ export default function TitleGeneratorPanel() {
     setSection("generate");
   }
 
-  const pairs = useMemo(() => crossBrandDuplicatePairs(titles), [titles]);
+  const [pairs, setPairs] = useState<{ left: TitleUpload; right: TitleUpload }[]>([]);
+  const [pairsReady, setPairsReady] = useState(false);
+  useEffect(() => {
+    if (section !== "dupes") return;
+    let cancel = false;
+    const handle = window.setTimeout(() => {
+      const found = crossBrandDuplicatePairs(titles);
+      if (cancel) return;
+      setPairs(found);
+      setPairsReady(true);
+    }, 0);
+    return () => { cancel = true; window.clearTimeout(handle); };
+  }, [section, titles]);
 
   return (
     <div className="space-y-6">
@@ -339,7 +352,7 @@ export default function TitleGeneratorPanel() {
       {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       <div className="flex flex-wrap gap-2">
         {(["ingest", "generate", "titles", "dupes"] as const).map((id) => (
-          <button key={id} type="button" onClick={() => setSection(id)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${section === id ? "bg-blue-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}>
+          <button key={id} type="button" onClick={() => { if (id === "dupes") setPairsReady(false); setSection(id); }} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${section === id ? "bg-blue-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}>
             {id === "ingest" ? "Ingestion" : id === "generate" ? "Generator" : id === "titles" ? "Existing titles" : "Duplicates"}
           </button>
         ))}
@@ -553,8 +566,8 @@ export default function TitleGeneratorPanel() {
               brand_b: pair.right.brand, sku_b: pair.right.sku, title_b: pair.right.title,
             })))}>Export</Button>
           </div>
-          <p className="text-sm text-slate-500">{pairs.length === 1 ? "1 pair" : `${pairs.length} pairs`}</p>
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <p className="text-sm text-slate-500">{pairsReady ? (pairs.length === 1 ? "1 pair" : `${pairs.length} pairs`) : `Checking ${titles.length.toLocaleString()} titles…`}</p>
+          {pairsReady ? <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-left text-xs">
               <tbody>
                 {pairs.slice(0, 50).map((pair, index) => (
@@ -567,7 +580,7 @@ export default function TitleGeneratorPanel() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div> : null}
         </Card>
       ) : null}
     </div>
