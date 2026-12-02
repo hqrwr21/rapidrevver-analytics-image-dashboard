@@ -11,7 +11,6 @@ import {
   generateTitle,
   limitsFor,
   renderedTitles,
-  resultNotes,
 } from "../../../lib/title-engine/generate";
 import { crossBrandDuplicatePairs } from "../../../lib/title-engine/duplicates";
 import type { ExistingTitle, MarketplaceId, PresetItem, TitlePreset } from "../../../lib/title-engine/types";
@@ -95,13 +94,13 @@ function sampleBundle() {
     vpn: "WS17",
     brand: "OxGord",
     category: "Wheel Skins",
-    attributes: { Size: '17"', Style: "Snap-On", Color: "Black", Product: "Rim Covers", Pack: "4-Pack" },
+    attributes: { Size: "17", Style: "Snap-On", Color: "Black", Pack: "4", "Radial size": "R17" },
   };
   const other = {
     vpn: "WS18",
     brand: "OxGord",
     category: "Wheel Skins",
-    attributes: { Size: '17"', Style: "Snap-On", Color: "Chrome", Product: "Hubcaps", Pack: "4-Pack" },
+    attributes: { Size: "17", Style: "Snap-On", Color: "Chrome", Pack: "4", "Radial size": "R17" },
   };
   const fitment = [2025, 2026].flatMap((year) => [
     { part: "WS17", make: "Nissan", model: "Frontier", trim: "SV", year },
@@ -116,7 +115,7 @@ function sampleBundle() {
     vehicles,
     preset,
     fitmentMode: "specific" as const,
-    checkedAttributes: ["Size", "Style", "Color", "Product", "Pack"],
+    checkedAttributes: ["Size", "Style", "Color", "Pack", "Radial size"],
     existingTitles: [],
     batchTitles: [],
   };
@@ -141,11 +140,12 @@ export default function TitleGeneratorPanel() {
   const [presets, setPresets] = useState<TitlePreset[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [category, setCategory] = useState("Wheel Skins");
-  const [checked, setChecked] = useState<string[]>(["Size", "Style", "Color", "Product", "Pack"]);
+  const [checked, setChecked] = useState<string[]>(["Size", "Style", "Color", "Pack", "Radial size"]);
   const [vpn, setVpn] = useState("WS17");
   const [marketplace, setMarketplace] = useState<MarketplaceId>("amazon");
   const [customTitle, setCustomTitle] = useState(150);
   const [customHighlights, setCustomHighlights] = useState(0);
+  const [highlightsOn, setHighlightsOn] = useState(true);
   const [bulkRows, setBulkRows] = useState<Record<string, string>[]>([]);
   const [message, setMessage] = useState("");
   const dragIndex = React.useRef<number | null>(null);
@@ -183,7 +183,7 @@ export default function TitleGeneratorPanel() {
     if (!product) return null;
     return generateTitle({
       marketplace,
-      customLimits: limits,
+      customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketplace === "custom" ? highlightsOn : undefined },
       product,
       fitment: fitment.filter((row) => row.part.toLowerCase() === product.vpn.toLowerCase()),
       vehicles,
@@ -193,7 +193,7 @@ export default function TitleGeneratorPanel() {
       existingTitles: titles,
       batchTitles: [],
     });
-  }, [products, vpn, fitment, vehicles, preset, checked, titles, marketplace, limits]);
+  }, [products, vpn, fitment, vehicles, preset, checked, titles, marketplace, limits, customTitle, customHighlights, highlightsOn]);
 
   async function persist(kind: Kind | "presets", rows: unknown[], mode: "replace" | "append") {
     if (!configured) return;
@@ -252,7 +252,7 @@ export default function TitleGeneratorPanel() {
     setPresets(sample.presets);
     setCategory("Wheel Skins");
     setVpn("WS17");
-    setChecked(["Size", "Style", "Color", "Product", "Pack"]);
+    setChecked(["Size", "Style", "Color", "Pack", "Radial size"]);
     setSection("generate");
     setMessage("Sample Wheel Skins loaded in this session. WS18 collides with every Fuel Rider variant.");
   }
@@ -291,7 +291,7 @@ export default function TitleGeneratorPanel() {
       const rowPreset = presets.find((item) => item.category.toLowerCase() === (product?.category || "").toLowerCase()) || defaultPreset(product?.category || category);
       const result = generateTitle({
         marketplace: marketId(row.marketplace),
-        customLimits: { title: customTitle, highlights: customHighlights },
+        customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketId(row.marketplace) === "custom" ? highlightsOn : undefined },
         product: product
           ? { ...product, brand: row.brand || product.brand }
           : { vpn: "", brand: row.brand, category, attributes: {} },
@@ -304,14 +304,14 @@ export default function TitleGeneratorPanel() {
         batchTitles: batch,
       });
       if (result.title) batch.push({ brand: row.brand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
-      const flags = resultNotes(result.status, result.notes);
+      const flags = result.notes;
       return {
+        "Output (characters)": result.output,
         Marketplace: row.marketplace,
         Brand: row.brand || product?.brand || "",
         "Marketplace SKU": row.sku,
         VPN: row.vpn,
-        Fitment: row.fitmentMode,
-        Output: result.title ? "OK" : result.status,
+        Fitment: row.fitmentMode === "universal" ? "Universal" : "Specific",
         Title: result.title,
         Highlights: result.highlights,
         Notes: flags,
@@ -404,6 +404,9 @@ export default function TitleGeneratorPanel() {
                   <label className="text-sm text-slate-600">Title limit
                     <input type="number" className="mt-1 block w-24 rounded-lg border border-slate-300 px-3 py-2" value={customTitle} onChange={(event) => setCustomTitle(Number(event.target.value))} />
                   </label>
+                  <label className="mt-6 flex items-center gap-2 text-sm text-slate-600">
+                    <input type="checkbox" checked={highlightsOn} onChange={(event) => setHighlightsOn(event.target.checked)} /> Highlights
+                  </label>
                   <label className="text-sm text-slate-600">Highlights limit
                     <input type="number" className="mt-1 block w-24 rounded-lg border border-slate-300 px-3 py-2" value={customHighlights} onChange={(event) => setCustomHighlights(Number(event.target.value))} />
                   </label>
@@ -458,9 +461,22 @@ export default function TitleGeneratorPanel() {
             </label>
             {preview ? (
               <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                <p className="font-medium text-slate-900">{preview.title || "—"}</p>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Title</p>
+                  <button type="button" className="text-xs font-medium text-blue-700" onClick={() => void navigator.clipboard.writeText(preview.title)}>Copy</button>
+                </div>
+                <p className="mt-1 font-medium text-slate-900">{preview.title || "—"}</p>
                 <p className="mt-1 text-slate-500">{preview.title.length}/{limits.title} title characters</p>
-                {limits.highlights > 0 ? <p className="mt-2 text-slate-700">{preview.highlights || "No highlights"} <span className="text-slate-500">({preview.highlights.length}/{limits.highlights})</span></p> : null}
+                {marketplace === "amazon" || marketplace === "custom" ? (
+                  <>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Highlights</p>
+                      <button type="button" className="text-xs font-medium text-blue-700" onClick={() => void navigator.clipboard.writeText(preview.highlights)}>Copy</button>
+                    </div>
+                    <p className="mt-1 text-slate-800">{preview.highlights || "—"}</p>
+                    <p className="mt-1 text-slate-500">{preview.highlights.length}/{marketplace === "amazon" ? limits.highlights : customHighlights || "no limit"} highlight characters</p>
+                  </>
+                ) : <p className="mt-3 text-slate-500">This marketplace has no highlights.</p>}
                 {preview.notes ? <p className="mt-2 font-medium text-red-700">{preview.notes}</p> : null}
               </div>
             ) : <p className="text-sm text-slate-500">No product for that VPN.</p>}

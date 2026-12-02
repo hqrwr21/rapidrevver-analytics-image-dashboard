@@ -15,11 +15,11 @@ function wheelInput(overrides: Partial<GenerateInput> = {}): GenerateInput {
       brand: "OxGord",
       category: "Wheel Skins",
       attributes: {
-        Size: '17"',
+        Size: "17",
         Style: "Snap-On",
         Color: "Black",
-        Product: "Rim Covers",
-        Pack: "4-Pack",
+        Pack: "4",
+        "Radial size": "R17",
       },
     },
     fitment: [
@@ -29,7 +29,7 @@ function wheelInput(overrides: Partial<GenerateInput> = {}): GenerateInput {
     vehicles: [{ year: 2025, make: "Nissan", model: "Frontier", submodel: "SV", bodyType: "Truck", vehicleType: "Truck" }],
     preset: { ...defaultPreset("Wheel Skins"), leadIn: "for" },
     fitmentMode: "specific",
-    checkedAttributes: ["Size", "Style", "Color", "Product", "Pack"],
+    checkedAttributes: ["Size", "Style", "Color", "Pack", "Radial size"],
     existingTitles: [],
     batchTitles: [],
     ...overrides,
@@ -47,18 +47,30 @@ describe("csv ingestion", () => {
 });
 
 describe("year text and Chevy", () => {
-  it("shortens only the end year", () => {
-    assert.equal(genYrText([2002, 2020], "short"), "2002-20");
-    assert.notEqual(genYrText([2002, 2020], "short"), "02-20");
+  it("shortens only the end year of a same-century span and keeps gaps", () => {
+    const span = Array.from({ length: 2020 - 2002 + 1 }, (_, index) => 2002 + index);
+    assert.equal(genYrText(span, "short"), "2002-20");
+    assert.notEqual(genYrText(span, "short"), "02-20");
+    assert.equal(genYrText([1974, 1987, 1988, 1989, 1990, 1991], "short"), "1974, 1987-91");
     assert.equal(genYrText([2025, 2026], "full"), "2025-2026");
   });
 
-  it("maps Chevrolet to Chevy", () => {
+  it("keeps Chevrolet when it fits and shortens it only when the title is out of room", () => {
     assert.equal(chevy("Chevrolet"), "Chevy");
-    const result = generateTitle(wheelInput({
-      fitment: [{ part: "WS17", make: "Chevrolet", model: "Silverado", trim: "LT", year: 2024 }],
+    const fitment = [{ part: "WS17", make: "Chevrolet", model: "Silverado", trim: "LT", year: 2024 }];
+    const fitted = generateTitle(wheelInput({ fitment }));
+    assert.match(fitted.title, /Chevrolet Silverado/);
+    const shortenedPack = generateTitle(wheelInput({
+      marketplace: "custom",
+      customLimits: { title: fitted.title.length - 1, highlights: 0 },
+      fitment,
     }));
-    assert.match(result.title, /Chevy Silverado/);
+    const tight = generateTitle(wheelInput({
+      marketplace: "custom",
+      customLimits: { title: shortenedPack.title.length - 1, highlights: 0 },
+      fitment,
+    }));
+    assert.match(tight.title, /Chevy Silverado/);
   });
 });
 
@@ -67,7 +79,8 @@ describe("wheel skins reference title", () => {
     const result = generateTitle(wheelInput());
     assert.equal(result.title, REFERENCE);
     assert.equal(result.title.length, 75);
-    assert.equal(result.highlights, "");
+    assert.equal(result.highlights, "Custom Wheel Covers/ Tire Cap for R17 Truck Styled/ Alloy Wheels/Rims Only -ABS Plastic Impostor Wheels Skins");
+    assert.equal(result.highlights.length, 109);
     assert.equal(result.status, "OK");
   });
 
@@ -166,16 +179,14 @@ describe("marketplace limits and unicode", () => {
 
   it("keeps unicode attribute text in the title", () => {
     const result = generateTitle(wheelInput({
-      marketplace: "custom",
-      customLimits: { title: 200, highlights: 0 },
       product: {
         vpn: "WS17",
         brand: "OxGord",
         category: "Wheel Skins",
-        attributes: { Size: "17\"", Style: "Snap-On", Color: "Azul", Product: "轮毂罩", Pack: "4-Pack" },
+        attributes: { Size: "17", Style: "Snap-On", Color: "蓝色", Pack: "4", "Radial size": "R17" },
       },
     }));
-    assert.match(result.title, /轮毂罩/);
+    assert.match(result.title, /蓝色/);
   });
 
   it("does not repeat the same status in the notes", () => {
