@@ -130,4 +130,6 @@ Walmart,MotorUp America,MU-1,WS17,Universal
 
 ## Where the files are stored
 
-Uploaded rows are saved in the `rapid-revver` bucket under `title-data/` (`products/`, `fitment/`, `vehicles/`, `presets/`, `titles/`, and `backups/`). The app reads them on the server and does not publish object links. Set `DATA_B2_BUCKET=rapid-revver`. The image Backblaze key and `https://s3.us-west-004.backblazeb2.com` are reused when the optional `DATA_B2_*` key and endpoint variables are unset.
+Uploaded rows are saved in the `rapid-revver` bucket under `title-data/` (`products/`, `fitment/`, `vehicles/`, `presets/`, `titles/`, and `backups/`). The app reads them on the server and does not publish object links.
+
+No new Vercel variables are required. The preferred set is `B2_DATA_BUCKET`, `B2_DATA_KEY_ID`, `B2_DATA_APP_KEY`, and `B2_DATA_ENDPOINT` (the CSV/data key), plus `B2_REGION`. `DATA_B2_BUCKET` overrides the bucket. A key is the first complete pair of `DATA_B2_KEY_ID`/`DATA_B2_APP_KEY`, then `B2_DATA_KEY_ID`/`B2_DATA_APP_KEY`, then `B2_IMAGE_KEY_ID`/`B2_IMAGE_APP_KEY`. An id from one pair is never used with a secret from another. `DATA_B2_ENDPOINT` overrides `B2_DATA_ENDPOINT`, then `B2_IMAGE_ENDPOINT`, then `https://s3.us-west-004.backblazeb2.com`. `DATA_B2_PREFIX` defaults to `title-data/`.

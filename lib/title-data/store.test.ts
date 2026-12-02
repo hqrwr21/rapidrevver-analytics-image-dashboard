@@ -11,7 +11,7 @@ import {
   titleStoreStatus,
 } from "./store.ts";
 
-const ENV_KEYS = ["DATA_B2_BUCKET", "DATA_B2_KEY_ID", "DATA_B2_APP_KEY", "DATA_B2_ENDPOINT", "DATA_B2_PREFIX", "B2_DATA_ENDPOINT", "B2_IMAGE_ENDPOINT", "B2_IMAGE_KEY_ID", "B2_IMAGE_APP_KEY"] as const;
+const ENV_KEYS = ["DATA_B2_BUCKET", "DATA_B2_KEY_ID", "DATA_B2_APP_KEY", "DATA_B2_ENDPOINT", "DATA_B2_PREFIX", "B2_DATA_BUCKET", "B2_DATA_KEY_ID", "B2_DATA_APP_KEY", "B2_DATA_ENDPOINT", "B2_IMAGE_ENDPOINT", "B2_IMAGE_KEY_ID", "B2_IMAGE_APP_KEY"] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 afterEach(() => {
@@ -75,30 +75,73 @@ describe("title command guard", () => {
 });
 
 describe("credentials", () => {
-  it("is configured with only DATA_B2_BUCKET when the image key is already set", () => {
+  it("uses the existing B2_DATA bucket and key without DATA_B2_* or the image key", () => {
     clearEnv();
-    process.env.DATA_B2_BUCKET = "rapid-revver";
-    process.env.B2_IMAGE_KEY_ID = "image-key-id";
-    process.env.B2_IMAGE_APP_KEY = "image-app-key";
+    process.env.B2_DATA_BUCKET = "rapid-revver";
+    process.env.B2_DATA_KEY_ID = "csv-key-id";
+    process.env.B2_DATA_APP_KEY = "csv-app-key";
+    process.env.B2_DATA_ENDPOINT = "https://s3.us-west-004.backblazeb2.com";
     const config = titleStoreConfig();
-    assert.equal(config.keyId, "image-key-id");
-    assert.equal(config.appKey, "image-app-key");
-    assert.equal(config.endpoint, DEFAULT_B2_ENDPOINT);
+    assert.equal(config.bucket, "rapid-revver");
+    assert.equal(config.keyId, "csv-key-id");
+    assert.equal(config.appKey, "csv-app-key");
+    assert.equal(config.endpoint, "https://s3.us-west-004.backblazeb2.com");
     assert.equal(titleStoreStatus().configured, true);
-    assert.equal(titleStoreStatus().prefix, "title-data/");
   });
 
-  it("prefers DATA_B2 keys and the existing endpoint chain", () => {
+  it("prefers a complete DATA_B2 pair, then B2_DATA, then the image pair", () => {
     clearEnv();
-    process.env.DATA_B2_BUCKET = "rapid-revver";
-    process.env.DATA_B2_KEY_ID = "data-key";
-    process.env.DATA_B2_APP_KEY = "data-secret";
+    process.env.B2_DATA_BUCKET = "rapid-revver";
+    process.env.DATA_B2_KEY_ID = "override-id";
+    process.env.DATA_B2_APP_KEY = "override-secret";
+    process.env.B2_DATA_KEY_ID = "csv-key-id";
+    process.env.B2_DATA_APP_KEY = "csv-app-key";
     process.env.B2_IMAGE_KEY_ID = "image-key-id";
     process.env.B2_IMAGE_APP_KEY = "image-app-key";
-    process.env.B2_IMAGE_ENDPOINT = "https://s3.us-west-004.backblazeb2.com";
+    assert.equal(titleStoreConfig().keyId, "override-id");
+    assert.equal(titleStoreConfig().appKey, "override-secret");
+
+    delete process.env.DATA_B2_KEY_ID;
+    delete process.env.DATA_B2_APP_KEY;
+    assert.equal(titleStoreConfig().keyId, "csv-key-id");
+    assert.equal(titleStoreConfig().appKey, "csv-app-key");
+
+    delete process.env.B2_DATA_KEY_ID;
+    delete process.env.B2_DATA_APP_KEY;
+    assert.equal(titleStoreConfig().keyId, "image-key-id");
+    assert.equal(titleStoreConfig().appKey, "image-app-key");
+    assert.equal(titleStoreConfig().endpoint, DEFAULT_B2_ENDPOINT);
+  });
+
+  it("skips a partial pair instead of mixing it with the next secret", () => {
+    clearEnv();
+    process.env.B2_DATA_BUCKET = "rapid-revver";
+    process.env.DATA_B2_KEY_ID = "override-id-only";
+    process.env.B2_DATA_KEY_ID = "csv-key-id";
+    process.env.B2_DATA_APP_KEY = "csv-app-key";
+    process.env.B2_IMAGE_KEY_ID = "image-key-id";
+    process.env.B2_IMAGE_APP_KEY = "image-app-key";
     const config = titleStoreConfig();
-    assert.equal(config.keyId, "data-key");
-    assert.equal(config.appKey, "data-secret");
-    assert.equal(config.endpoint, "https://s3.us-west-004.backblazeb2.com");
+    assert.equal(config.keyId, "csv-key-id");
+    assert.equal(config.appKey, "csv-app-key");
+
+    delete process.env.B2_DATA_APP_KEY;
+    const image = titleStoreConfig();
+    assert.equal(image.keyId, "image-key-id");
+    assert.equal(image.appKey, "image-app-key");
+    assert.equal(image.bucket, "rapid-revver");
+  });
+
+  it("lets DATA_B2_BUCKET and DATA_B2_ENDPOINT override the data-bucket values", () => {
+    clearEnv();
+    process.env.DATA_B2_BUCKET = "other-bucket";
+    process.env.B2_DATA_BUCKET = "rapid-revver";
+    process.env.B2_DATA_KEY_ID = "csv-key-id";
+    process.env.B2_DATA_APP_KEY = "csv-app-key";
+    process.env.DATA_B2_ENDPOINT = "https://data.example";
+    process.env.B2_DATA_ENDPOINT = "https://s3.us-west-004.backblazeb2.com";
+    const config = titleStoreConfig();
+    assert.equal(config.bucket, "other-bucket");
+    assert.equal(config.endpoint, "https://data.example");
   });
 });

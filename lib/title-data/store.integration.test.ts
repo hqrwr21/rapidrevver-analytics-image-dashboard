@@ -5,7 +5,7 @@ import { clearTitleDataCache, listTitleKeys, loadDataset, saveDataset, titleStor
 
 const endpoint = "http://127.0.0.1:4568";
 const bucket = "title-check";
-const saved = ["DATA_B2_ENDPOINT", "DATA_B2_BUCKET", "DATA_B2_KEY_ID", "DATA_B2_APP_KEY", "DATA_B2_PREFIX", "B2_REGION", "B2_DATA_ENDPOINT", "B2_IMAGE_ENDPOINT", "B2_IMAGE_KEY_ID", "B2_IMAGE_APP_KEY"] as const;
+const saved = ["DATA_B2_ENDPOINT", "DATA_B2_BUCKET", "DATA_B2_KEY_ID", "DATA_B2_APP_KEY", "DATA_B2_PREFIX", "B2_REGION", "B2_DATA_BUCKET", "B2_DATA_KEY_ID", "B2_DATA_APP_KEY", "B2_DATA_ENDPOINT", "B2_IMAGE_ENDPOINT", "B2_IMAGE_KEY_ID", "B2_IMAGE_APP_KEY"] as const;
 const previous = Object.fromEntries(saved.map((key) => [key, process.env[key]]));
 
 function rawClient() {
@@ -24,6 +24,9 @@ function useStoreEnv() {
   process.env.DATA_B2_APP_KEY = "S3RVER";
   process.env.DATA_B2_PREFIX = "title-data";
   process.env.B2_REGION = "us-east-1";
+  delete process.env.B2_DATA_BUCKET;
+  delete process.env.B2_DATA_KEY_ID;
+  delete process.env.B2_DATA_APP_KEY;
   delete process.env.B2_DATA_ENDPOINT;
   delete process.env.B2_IMAGE_ENDPOINT;
   delete process.env.B2_IMAGE_KEY_ID;
