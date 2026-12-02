@@ -6,7 +6,7 @@ import type {
   TitleLimits,
   TitlePreset,
 } from "./types";
-import { findCollision } from "./duplicates.ts";
+import { findCollision, type CollisionIndex } from "./duplicates.ts";
 import { buildInput, referencePresetItems, referenceYearText } from "./reference-build.ts";
 
 /** Amazon title 75 and highlights 125, joined by ", ". eBay 80 and Walmart 150 have no highlights. */
@@ -99,7 +99,7 @@ export function renderedTitles(input: GenerateInput): string[] {
   return [...new Set(candidates(input).map((variant) => buildInput(variant).title).filter(Boolean))];
 }
 
-export function generateTitle(input: GenerateInput): GenerateResult {
+export function generateTitle(input: GenerateInput, existingIndex?: CollisionIndex): GenerateResult {
   if (!input.product || !input.product.vpn) {
     return { status: "No data", title: "", highlights: "", notes: "No data", output: "No data", variants: [], placement: [] };
   }
@@ -111,7 +111,7 @@ export function generateTitle(input: GenerateInput): GenerateResult {
     last = built;
     if (!built.title || tried.includes(built.title)) continue;
     tried.push(built.title);
-    const hit = findCollision(built.title, input.product.brand, input.existingTitles, input.batchTitles);
+    const hit = findCollision(built.title, input.product.brand, input.existingTitles, input.batchTitles, existingIndex);
     if (!hit) {
       const status = built.missMand.length ? "Mandatory missing" : built.noFit ? "Missing fitment" : "OK";
       const notes = resultNotes(status, built.left.join("; "));
