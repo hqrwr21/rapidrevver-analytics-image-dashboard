@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, FileSpreadsheet, GripVertical, UploadCloud } from "lucide-react";
+import { Download, FileSpreadsheet, UploadCloud } from "lucide-react";
 import { getTitleStoreStatus, readTitleDataset, writeTitleDataset } from "../../actions/title-data";
 import { Button, Card } from "../ui";
 import {
@@ -13,7 +13,8 @@ import {
   renderedTitles,
 } from "../../../lib/title-engine/generate";
 import { crossBrandDuplicatePairs } from "../../../lib/title-engine/duplicates";
-import type { ExistingTitle, MarketplaceId, PresetItem, TitlePreset } from "../../../lib/title-engine/types";
+import type { ExistingTitle, MarketplaceId, PresetFormat, TitlePreset } from "../../../lib/title-engine/types";
+import PresetEditor, { exampleFormats } from "./PresetEditor";
 import {
   parseBulkMatrix,
   parseCsvMatrix,
@@ -89,12 +90,27 @@ async function downloadXlsx(filename: string, rows: Record<string, string>[]) {
   downloadBlob(filename, new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
+function previewVehicleType(rows: { part: string; make: string }[], vehicles: { make: string; bodyType: string; vehicleType: string }[], vpn: string): string {
+  const makes = new Set(rows.filter((row) => row.part.toLowerCase() === vpn.trim().toLowerCase()).map((row) => row.make.toLowerCase()));
+  const types = [...new Set(vehicles.filter((vehicle) => makes.has(vehicle.make.toLowerCase())).map((vehicle) => vehicle.bodyType || vehicle.vehicleType).filter(Boolean))];
+  return types.join("/") || "";
+}
+
+function splitPresetFile(data: unknown): { presets: TitlePreset[]; formats: PresetFormat[] } {
+  if (Array.isArray(data)) return { presets: data as TitlePreset[], formats: [] };
+  if (data && typeof data === "object" && Array.isArray((data as { presets?: unknown }).presets)) {
+    const file = data as { presets: TitlePreset[]; formats?: PresetFormat[] };
+    return { presets: file.presets, formats: Array.isArray(file.formats) ? file.formats : [] };
+  }
+  return { presets: [], formats: [] };
+}
+
 function sampleBundle() {
   const product = {
     vpn: "WS17",
     brand: "OxGord",
     category: "Wheel Skins",
-    attributes: { Size: "17", Style: "Snap-On", Color: "Black", Pack: "4", "Radial size": "R17" },
+    attributes: { Size: "17", Style: "Snap-On", Color: "Black", Finish: "Chrome Plated", Material: "ABS Plastic", Pack: "4", "Radial size": "R17" },
   };
   const other = {
     vpn: "WS18",
@@ -138,6 +154,8 @@ export default function TitleGeneratorPanel() {
   const [vehicles, setVehicles] = useState<VehicleUpload[]>([]);
   const [titles, setTitles] = useState<TitleUpload[]>([]);
   const [presets, setPresets] = useState<TitlePreset[]>([]);
+  const [formats, setFormats] = useState<PresetFormat[]>([]);
+  const [previewBrand, setPreviewBrand] = useState("OxGord");
   const [pending, setPending] = useState<Pending | null>(null);
   const [category, setCategory] = useState("Wheel Skins");
   const [checked, setChecked] = useState<string[]>(["Size", "Style", "Color", "Pack", "Radial size"]);
@@ -148,8 +166,6 @@ export default function TitleGeneratorPanel() {
   const [highlightsOn, setHighlightsOn] = useState(true);
   const [bulkRows, setBulkRows] = useState<Record<string, string>[]>([]);
   const [message, setMessage] = useState("");
-  const dragIndex = React.useRef<number | null>(null);
-
   useEffect(() => {
     getTitleStoreStatus().then(async (status) => {
       setConfigured(status.configured);
@@ -170,7 +186,9 @@ export default function TitleGeneratorPanel() {
       setFitment(Array.isArray(loadedFitment) ? loadedFitment as FitmentUpload[] : []);
       setVehicles(Array.isArray(loadedVehicles) ? loadedVehicles as VehicleUpload[] : []);
       setTitles(Array.isArray(loadedTitles) ? loadedTitles as TitleUpload[] : []);
-      setPresets(Array.isArray(loadedPresets) ? loadedPresets as TitlePreset[] : []);
+      const stored = splitPresetFile(loadedPresets);
+      setPresets(stored.presets);
+      setFormats(stored.formats);
     }).catch(() => setMessage("Could not reach title storage."));
   }, []);
 
@@ -184,7 +202,7 @@ export default function TitleGeneratorPanel() {
     return generateTitle({
       marketplace,
       customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketplace === "custom" ? highlightsOn : undefined },
-      product,
+      product: { ...product, brand: previewBrand || product.brand },
       fitment: fitment.filter((row) => row.part.toLowerCase() === product.vpn.toLowerCase()),
       vehicles,
       preset,
@@ -193,9 +211,9 @@ export default function TitleGeneratorPanel() {
       existingTitles: titles,
       batchTitles: [],
     });
-  }, [products, vpn, fitment, vehicles, preset, checked, titles, marketplace, limits, customTitle, customHighlights, highlightsOn]);
+  }, [products, vpn, fitment, vehicles, preset, checked, titles, marketplace, limits, customTitle, customHighlights, highlightsOn, previewBrand]);
 
-  async function persist(kind: Kind | "presets", rows: unknown[], mode: "replace" | "append") {
+  async function persist(kind: Kind | "presets", rows: unknown, mode: "replace" | "append") {
     if (!configured) return;
     const result = await writeTitleDataset(kind, rows, mode);
     if (!result.ok) setMessage(result.error);
@@ -250,6 +268,7 @@ export default function TitleGeneratorPanel() {
     setVehicles(sample.vehicles);
     setTitles(sample.titles);
     setPresets(sample.presets);
+    setFormats(exampleFormats());
     setCategory("Wheel Skins");
     setVpn("WS17");
     setChecked(["Size", "Style", "Color", "Pack", "Radial size"]);
@@ -257,20 +276,15 @@ export default function TitleGeneratorPanel() {
     setMessage("Sample Wheel Skins loaded in this session. WS18 collides with every Fuel Rider variant.");
   }
 
-  function updatePreset(next: TitlePreset) {
-    const rest = presets.filter((item) => item.category.toLowerCase() !== next.category.toLowerCase());
-    const all = [...rest, next];
-    setPresets(all);
-    if (configured) void persist("presets", all, "replace");
+  function savePresetFile(nextPresets: TitlePreset[], nextFormats: PresetFormat[]) {
+    setPresets(nextPresets);
+    setFormats(nextFormats);
+    if (configured) void persist("presets", { presets: nextPresets, formats: nextFormats }, "replace");
   }
 
-  function moveItem(index: number, direction: -1 | 1) {
-    const items = [...preset.items];
-    const target = index + direction;
-    if (target < 0 || target >= items.length) return;
-    const [item] = items.splice(index, 1);
-    items.splice(target, 0, item);
-    updatePreset({ ...preset, items });
+  function updatePreset(next: TitlePreset) {
+    const rest = presets.filter((item) => item.category.toLowerCase() !== next.category.toLowerCase());
+    savePresetFile([...rest, next], formats);
   }
 
   async function runBulk(file: File) {
@@ -293,8 +307,8 @@ export default function TitleGeneratorPanel() {
         marketplace: marketId(row.marketplace),
         customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketId(row.marketplace) === "custom" ? highlightsOn : undefined },
         product: product
-          ? { ...product, brand: row.brand || product.brand }
-          : { vpn: "", brand: row.brand, category, attributes: {} },
+          ? { ...product, brand: row.brand || previewBrand || product.brand }
+          : { vpn: "", brand: row.brand || previewBrand, category, attributes: {} },
         fitment: rowFitment,
         vehicles,
         preset: rowPreset,
@@ -303,12 +317,12 @@ export default function TitleGeneratorPanel() {
         existingTitles: titles,
         batchTitles: batch,
       });
-      if (result.title) batch.push({ brand: row.brand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
+      if (result.title) batch.push({ brand: row.brand || previewBrand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
       const flags = result.notes;
       return {
         "Output (characters)": result.output,
         Marketplace: row.marketplace,
-        Brand: row.brand || product?.brand || "",
+        Brand: row.brand || previewBrand || product?.brand || "",
         "Marketplace SKU": row.sku,
         VPN: row.vpn,
         Fitment: row.fitmentMode === "universal" ? "Universal" : "Specific",
@@ -413,49 +427,20 @@ export default function TitleGeneratorPanel() {
                 </>
               ) : null}
             </div>
-            <div className="space-y-2">
-              {preset.items.map((item, index) => (
-                <div key={item.id} draggable onDragStart={() => { dragIndex.current = index; }} onDragOver={(event) => event.preventDefault()} onDrop={() => {
-                  const from = dragIndex.current;
-                  dragIndex.current = null;
-                  if (from === null || from === index) return;
-                  const items = [...preset.items];
-                  const [moved] = items.splice(from, 1);
-                  items.splice(index, 0, moved);
-                  updatePreset({ ...preset, items });
-                }} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-sm">
-                  <GripVertical className="h-4 w-4 text-slate-400" />
-                  <span className="w-28 font-medium text-slate-800">{item.label}</span>
-                  <select aria-label={`${item.label} kind`} value={item.kind} onChange={(event) => {
-                    const items = preset.items.map((entry) => entry.id === item.id ? { ...entry, kind: event.target.value as PresetItem["kind"] } : entry);
-                    updatePreset({ ...preset, items });
-                  }} className="rounded-md border border-slate-300 bg-white px-2 py-1">
-                    <option value="T">T title</option>
-                    <option value="TH">TH title then highlights</option>
-                    <option value="O">O optional</option>
-                  </select>
-                  <label className="flex items-center gap-1 text-xs text-slate-600">
-                    <input type="checkbox" checked={!!item.highlightsFirst} onChange={(event) => {
-                      const items = preset.items.map((entry) => entry.id === item.id ? { ...entry, highlightsFirst: event.target.checked } : entry);
-                      updatePreset({ ...preset, items });
-                    }} /> Highlights first
-                  </label>
-                  <button type="button" className="text-xs text-slate-500" onClick={() => moveItem(index, -1)}>Up</button>
-                  <button type="button" className="text-xs text-slate-500" onClick={() => moveItem(index, 1)}>Down</button>
-                </div>
-              ))}
-            </div>
-            <label className="block text-sm text-slate-600">Keyword phrases
-              <input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" value={preset.phrases.join(", ")} onChange={(event) => updatePreset({ ...preset, phrases: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) })} />
-            </label>
-            <div className="flex flex-wrap gap-3 text-sm">
-              {columns.map((column) => (
-                <label key={column} className="flex items-center gap-1">
-                  <input type="checkbox" checked={checked.includes(column)} onChange={(event) => setChecked((current) => event.target.checked ? [...current, column] : current.filter((item) => item !== column))} />
-                  {column}
-                </label>
-              ))}
-            </div>
+            <PresetEditor
+              preset={preset}
+              onChange={updatePreset}
+              columns={columns}
+              preview={products.find((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase())}
+              hasFitment={fitment.some((row) => row.part.toLowerCase() === vpn.trim().toLowerCase())}
+              hasVehicles={vehicles.length > 0}
+              placement={preview?.placement || []}
+              formats={formats}
+              onFormats={(next) => savePresetFile(presets, next)}
+              brand={previewBrand}
+              onBrand={setPreviewBrand}
+              vehicleType={previewVehicleType(fitment, vehicles, vpn)}
+            />
             <label className="block text-sm text-slate-600">VPN preview
               <input className="mt-1 w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2" value={vpn} onChange={(event) => setVpn(event.target.value)} />
             </label>
@@ -486,7 +471,7 @@ export default function TitleGeneratorPanel() {
             <p className="text-xs text-slate-500">Columns: Marketplace, Brand, Marketplace SKU, VPN, Fitment Specific/Universal.</p>
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
               <UploadCloud className="h-4 w-4" /> Upload request sheet
-              <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void runBulk(file))} />
+              <input id="bulk-request-file" type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void runBulk(file))} />
             </label>
             {bulkRows.length > 0 ? (
               <>

@@ -20,6 +20,12 @@ export type PresetItem = {
   fitWords?: string[];
 };
 
+export type PresetFormat = {
+  name: string;
+  items: PresetItem[];
+  universalPhrase?: string;
+};
+
 export type TitlePreset = {
   category: string;
   items: PresetItem[];
@@ -90,4 +96,6 @@ export type GenerateResult = {
   /** Original bulk output cell, such as "Title 75/75 · Highlights 109/125". */
   output: string;
   variants: string[];
+  /** Where each preset item landed for this title. Does not change the title or highlights text. */
+  placement: { id: string; where: "title" | "hl" | "skip" }[];
 };

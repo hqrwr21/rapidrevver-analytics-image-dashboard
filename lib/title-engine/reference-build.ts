@@ -27,6 +27,7 @@ const TOKENS: Record<string, string> = {
 const GLUE = new Set(["for", "with", "and", "the", "of", "a", "an", "to", "in", "on", "by", "fits"]);
 
 export type RefItem = {
+  id?: string;
   key: string;
   fmt?: string | null;
   hlFmt?: string | null;
@@ -53,6 +54,7 @@ export type RefBuilt = {
   noFit: boolean;
   out: string;
   notes: string;
+  placement: { id: string; where: "title" | "hl" | "skip" }[];
 };
 
 const clean = (value: unknown) => String(value == null ? "" : value).replace(/\s+/g, " ").trim();
@@ -326,7 +328,8 @@ export function referenceBuild(row: RefRow, recipe: RefRecipe, ctx: RefContext, 
   const where = items.map(() => "skip" as "title" | "hl" | "skip");
   const left: string[] = [];
   const missMand: string[] = [];
-  const empty: RefBuilt = { title: "", hl: limits.hlOn ? "" : null, missMand, left, noFit: true, out: "Missing fitment", notes: "Missing fitment — Specific was chosen but this VPN has no SEMA fitment, so no title / highlights were generated" };
+  const placementOf = () => items.map((item, index) => ({ id: item.id || `${item.key}:${index}`, where: where[index] }));
+  const empty: RefBuilt = { title: "", hl: limits.hlOn ? "" : null, missMand, left, noFit: true, out: "Missing fitment", notes: "Missing fitment — Specific was chosen but this VPN has no SEMA fitment, so no title / highlights were generated", placement: placementOf() };
   if (noFit) return empty;
   const pieces: Piece[] = [];
   items.forEach((item, index) => {
@@ -498,7 +501,7 @@ export function referenceBuild(row: RefRow, recipe: RefRecipe, ctx: RefContext, 
     placed.skip.length ? `Not used: ${placed.skip.join(", ")}` : "",
     ...left,
   ].filter(Boolean).join(" · ");
-  const result: RefBuilt = { title: builtTitle, hl: builtHighlights, missMand, left, noFit: false, out: "", notes };
+  const result: RefBuilt = { title: builtTitle, hl: builtHighlights, missMand, left, noFit: false, out: "", notes, placement: placementOf() };
   result.out = outputText({ ...result, lim: limits });
   return result;
 }
@@ -564,13 +567,14 @@ export function inputToReference(input: GenerateInput): { row: RefRow; recipe: R
       : input.marketplace === "ebay"
         ? { title: 80, hl: 0, hlOn: false }
         : { title: 150, hl: 0, hlOn: false };
-  const items: RefItem[] = input.preset.items.filter((item) => itemIncluded(item, input.checkedAttributes)).map((item) => {
+  const items: RefItem[] = input.preset.items.map((item) => {
     const key = item.source === "brand" ? "gen:brand" : item.source === "fitment" ? "gen:fit" : item.source;
     if (key.startsWith("attr:")) {
       const value = attributeValue(input.product.attributes, key.slice(5));
       if (value) data[key] = value;
     }
     return {
+      id: item.id,
       key,
       fmt: item.format,
       hlFmt: item.hlFormat,
@@ -592,14 +596,6 @@ export function inputToReference(input: GenerateInput): { row: RefRow; recipe: R
     },
     fit,
   };
-}
-
-function itemIncluded(item: PresetItem, checked: string[]): boolean {
-  if (item.source.startsWith("kw:") || item.source === "gen:brand" || item.source === "gen:fit" || item.source === "gen:univ" || item.source === "brand" || item.source === "fitment") return true;
-  if (!checked.length) return true;
-  const names = new Set(checked.map((name) => name.toLowerCase()));
-  const aliases = [item.source, item.source.replace(/^attr:/, ""), ...(ATTRIBUTE_ALIASES[item.source] || [])];
-  return aliases.some((alias) => names.has(alias.toLowerCase()));
 }
 
 export function buildInput(input: GenerateInput): RefBuilt {
