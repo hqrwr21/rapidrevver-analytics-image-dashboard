@@ -84,6 +84,19 @@ export function datasetKeys(name: DatasetName, extension: "json" | "ndjson", sta
   };
 }
 
+/** First pair that has both an id and a secret. Never mix an id from one pair with a secret from another. */
+export function titleStoreCredentials(): { keyId: string; appKey: string } {
+  const pairs: [string | undefined, string | undefined][] = [
+    [process.env.DATA_B2_KEY_ID, process.env.DATA_B2_APP_KEY],
+    [process.env.B2_DATA_KEY_ID, process.env.B2_DATA_APP_KEY],
+    [process.env.B2_IMAGE_KEY_ID, process.env.B2_IMAGE_APP_KEY],
+  ];
+  for (const [keyId, appKey] of pairs) {
+    if (keyId && appKey) return { keyId, appKey };
+  }
+  return { keyId: "", appKey: "" };
+}
+
 export function titleStoreConfig(): { bucket: string; keyId: string; appKey: string; endpoint: string; prefix: string } {
   let prefix = "";
   try {
@@ -91,10 +104,11 @@ export function titleStoreConfig(): { bucket: string; keyId: string; appKey: str
   } catch {
     prefix = "";
   }
+  const credentials = titleStoreCredentials();
   return {
-    bucket: process.env.DATA_B2_BUCKET || "",
-    keyId: process.env.DATA_B2_KEY_ID || process.env.B2_IMAGE_KEY_ID || "",
-    appKey: process.env.DATA_B2_APP_KEY || process.env.B2_IMAGE_APP_KEY || "",
+    bucket: process.env.DATA_B2_BUCKET || process.env.B2_DATA_BUCKET || "",
+    keyId: credentials.keyId,
+    appKey: credentials.appKey,
     endpoint: process.env.DATA_B2_ENDPOINT || process.env.B2_DATA_ENDPOINT || process.env.B2_IMAGE_ENDPOINT || DEFAULT_B2_ENDPOINT,
     prefix,
   };
@@ -111,7 +125,7 @@ export function titleStoreStatus(): StoreStatus {
 
 /** Every S3 call goes through this. List, copy, and delete are refused outside the prefix. */
 export function assertTitleCommand(input: TitleCommandInput): void {
-  const bucket = process.env.DATA_B2_BUCKET || "";
+  const bucket = titleStoreConfig().bucket;
   if (input.Bucket && bucket && input.Bucket !== bucket) {
     throw new Error("Refusing a title-data request for another bucket");
   }

@@ -156,7 +156,7 @@ export default function TitleGeneratorPanel() {
       setBucket(status.bucket);
       setPrefix(status.prefix || "title-data/");
       if (!status.configured) {
-        setMessage("Data bucket not configured. Set DATA_B2_BUCKET=rapid-revver. Uploads stay in this session until then.");
+        setMessage("Data bucket not configured. Uploads stay in this session until B2_DATA_BUCKET and its key are available.");
         return;
       }
       const [loadedProducts, loadedFitment, loadedVehicles, loadedTitles, loadedPresets] = await Promise.all([
@@ -332,7 +332,7 @@ export default function TitleGeneratorPanel() {
       {configured && bucket ? <p className="text-xs text-slate-500">Stored in bucket {bucket}, under {prefix}. Files are read on the server. This screen does not publish links.</p> : null}
       {configured === false ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-          Data bucket not configured. Set DATA_B2_BUCKET to rapid-revver. Title files stay under title-data/ and are only read through the server. DATA_B2_KEY_ID and DATA_B2_APP_KEY are optional and reuse the existing image Backblaze key when unset. The generator still runs on a sample or files uploaded in this session.
+          Data bucket not configured. Title storage uses the existing B2_DATA_BUCKET, B2_DATA_KEY_ID, and B2_DATA_APP_KEY. Files stay under title-data/ and are only read through the server. The generator still runs on a sample or files uploaded in this session.
           <button type="button" className="ml-3 font-semibold underline" onClick={loadSample}>Load sample</button>
         </div>
       ) : null}
