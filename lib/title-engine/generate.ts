@@ -101,7 +101,7 @@ export function renderedTitles(input: GenerateInput): string[] {
 
 export function generateTitle(input: GenerateInput, existingIndex?: CollisionIndex): GenerateResult {
   if (!input.product || !input.product.vpn) {
-    return { status: "No data", title: "", highlights: "", notes: "No data", output: "No data", variants: [] };
+    return { status: "No data", title: "", highlights: "", notes: "No data", output: "No data", variants: [], placement: [] };
   }
   const tried: string[] = [];
   let flagged: { brand: string; sku: string } | null = null;
@@ -115,7 +115,7 @@ export function generateTitle(input: GenerateInput, existingIndex?: CollisionInd
     if (!hit) {
       const status = built.missMand.length ? "Mandatory missing" : built.noFit ? "Missing fitment" : "OK";
       const notes = resultNotes(status, built.left.join("; "));
-      return { status, title: built.title, highlights: built.hl || "", notes, output: built.out, variants: tried };
+      return { status, title: built.title, highlights: built.hl || "", notes, output: built.out, variants: tried, placement: built.placement };
     }
     flagged = hit;
   }
@@ -127,6 +127,7 @@ export function generateTitle(input: GenerateInput, existingIndex?: CollisionInd
     notes,
     output: last.out || (last.noFit ? "Missing fitment" : "No data"),
     variants: tried,
+    placement: last.placement,
   };
 }
 /** Bulk rows in the open category honor the checklist. Other categories use every filled column. */
