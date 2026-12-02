@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, UploadCloud } from "lucide-react";
 import { getTitleStoreStatus, readTitleDataset, writeTitleDataset } from "../../actions/title-data";
 import { Button, Card } from "../ui";
@@ -13,7 +13,7 @@ import {
   renderedTitles,
 } from "../../../lib/title-engine/generate";
 import { crossBrandDuplicatePairs } from "../../../lib/title-engine/duplicates";
-import type { ExistingTitle, MarketplaceId, PresetFormat, TitlePreset } from "../../../lib/title-engine/types";
+import type { ExistingTitle, GenerateResult, MarketplaceId, PresetFormat, TitlePreset } from "../../../lib/title-engine/types";
 import PresetEditor, { exampleFormats } from "./PresetEditor";
 import {
   parseBulkMatrix,
@@ -165,7 +165,18 @@ export default function TitleGeneratorPanel() {
   const [customHighlights, setCustomHighlights] = useState(0);
   const [highlightsOn, setHighlightsOn] = useState(true);
   const [bulkRows, setBulkRows] = useState<Record<string, string>[]>([]);
+  const [bulkFile, setBulkFile] = useState<File | null>(null);
+  const [bulkRun, setBulkRun] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [bulkError, setBulkError] = useState("");
+  const [bulkNotice, setBulkNotice] = useState("");
+  const [singleRun, setSingleRun] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [singleError, setSingleError] = useState("");
+  const [singleResult, setSingleResult] = useState<GenerateResult | null>(null);
+  const [singleStamp, setSingleStamp] = useState("");
   const [message, setMessage] = useState("");
+  const singleResultsRef = useRef<HTMLDivElement>(null);
+  const bulkResultsRef = useRef<HTMLDivElement>(null);
+  const scrollTarget = useRef<"single" | "bulk" | null>(null);
   useEffect(() => {
     getTitleStoreStatus().then(async (status) => {
       setConfigured(status.configured);
@@ -212,6 +223,86 @@ export default function TitleGeneratorPanel() {
       batchTitles: [],
     });
   }, [products, vpn, fitment, vehicles, preset, checked, titles, marketplace, limits, customTitle, customHighlights, highlightsOn, previewBrand]);
+
+  const singleStampNow = JSON.stringify({
+    vpn: vpn.trim().toLowerCase(),
+    marketplace,
+    category,
+    brand: previewBrand,
+    items: preset.items,
+    customTitle,
+    customHighlights,
+    highlightsOn,
+  });
+
+  function singleBlocker(): string {
+    if (products.length === 0) return "No products loaded. Upload a product file on Ingestion, or load the sample.";
+    if (!vpn.trim()) return "Enter a VPN, then click Generate.";
+    if (!products.some((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase())) {
+      const examples = products.slice(0, 3).map((item) => item.vpn).join(", ");
+      return `VPN “${vpn.trim()}” was not found in the ${products.length} loaded product${products.length === 1 ? "" : "s"}. Loaded VPNs include ${examples}.`;
+    }
+    if (preset.items.length === 0) return `No preset for “${category}”. Add attributes or keywords, or load a preset format, then click Generate.`;
+    return "";
+  }
+
+  function reveal(which: "single" | "bulk") {
+    scrollTarget.current = which;
+  }
+
+  useEffect(() => {
+    if (scrollTarget.current !== "single") return;
+    const node = singleResultsRef.current;
+    node?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (singleRun === "loading") return;
+    scrollTarget.current = null;
+    node?.focus({ preventScroll: true });
+  }, [singleRun, singleResult, singleError]);
+
+  useEffect(() => {
+    if (scrollTarget.current !== "bulk") return;
+    const node = bulkResultsRef.current;
+    node?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (bulkRun === "loading") return;
+    scrollTarget.current = null;
+    node?.focus({ preventScroll: true });
+  }, [bulkRun, bulkRows, bulkError]);
+
+  function generateSingle() {
+    const problem = singleBlocker();
+    if (problem) {
+      setSingleResult(null);
+      setSingleError(problem);
+      setSingleRun("error");
+      reveal("single");
+      return;
+    }
+    setSingleRun("loading");
+    setSingleError("");
+    reveal("single");
+    window.setTimeout(() => {
+      const product = products.find((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase());
+      if (!product) {
+        setSingleError(singleBlocker() || "VPN was not found.");
+        setSingleRun("error");
+        return;
+      }
+      setSingleResult(generateTitle({
+        marketplace,
+        customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketplace === "custom" ? highlightsOn : undefined },
+        product: { ...product, brand: previewBrand || product.brand },
+        fitment: fitment.filter((row) => row.part.toLowerCase() === product.vpn.toLowerCase()),
+        vehicles,
+        preset,
+        fitmentMode: "specific",
+        checkedAttributes: checked,
+        existingTitles: titles,
+        batchTitles: [],
+      }));
+      setSingleStamp(singleStampNow);
+      setSingleRun("ready");
+    }, 50);
+  }
 
   async function persist(kind: Kind | "presets", rows: unknown, mode: "replace" | "append") {
     if (!configured) return;
@@ -287,36 +378,68 @@ export default function TitleGeneratorPanel() {
     savePresetFile([...rest, next], formats);
   }
 
-  async function runBulk(file: File) {
+  async function generateBulk() {
+    if (products.length === 0) {
+      setBulkRows([]);
+      setBulkNotice("");
+      setBulkError("No products loaded. Upload a product file on Ingestion, or load the sample.");
+      setBulkRun("error");
+      reveal("bulk");
+      return;
+    }
+    if (!bulkFile) {
+      setBulkError("Choose a request sheet, then click Generate.");
+      setBulkRun("error");
+      reveal("bulk");
+      return;
+    }
+    setBulkRun("loading");
+    setBulkError("");
+    setBulkNotice("");
+    reveal("bulk");
     let matrix: string[][];
     try {
-      matrix = await matrixFromFile(file);
+      matrix = await matrixFromFile(bulkFile);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not read that file");
+      setBulkRows([]);
+      setBulkError(error instanceof Error ? error.message : "Could not read that file.");
+      setBulkRun("error");
       return;
     }
     const parsed = parseBulkMatrix(matrix);
-    if (parsed.notes.length) setMessage(parsed.notes.join(" "));
-    else if (parsed.invalid) setMessage(`${parsed.invalid} request row${parsed.invalid === 1 ? "" : "s"} skipped.`);
+    if (parsed.rows.length === 0) {
+      setBulkRows([]);
+      setBulkError(parsed.notes.join(" ") || "The sheet has no request rows to generate.");
+      setBulkRun("error");
+      return;
+    }
     const batch: ExistingTitle[] = [];
+    let missingVpn = 0;
+    let missingPreset = 0;
     const output = parsed.rows.map((row: BulkUpload) => {
       const product = products.find((item) => item.vpn.toLowerCase() === row.vpn.toLowerCase());
       const rowFitment = fitment.filter((item) => item.part.toLowerCase() === row.vpn.toLowerCase());
       const rowPreset = presets.find((item) => item.category.toLowerCase() === (product?.category || "").toLowerCase()) || defaultPreset(product?.category || category);
-      const result = generateTitle({
-        marketplace: marketId(row.marketplace),
-        customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketId(row.marketplace) === "custom" ? highlightsOn : undefined },
-        product: product
-          ? { ...product, brand: row.brand || previewBrand || product.brand }
-          : { vpn: "", brand: row.brand || previewBrand, category, attributes: {} },
-        fitment: rowFitment,
-        vehicles,
-        preset: rowPreset,
-        fitmentMode: row.fitmentMode,
-        checkedAttributes: checkedForBulk(category, product?.category || "", checked, attributeColumns(products, product?.category || category)),
-        existingTitles: titles,
-        batchTitles: batch,
-      });
+      if (!product) missingVpn += 1;
+      if (product && rowPreset.items.length === 0) missingPreset += 1;
+      const result = !product
+        ? { status: "No data" as const, title: "", highlights: "", notes: "VPN not found", output: "VPN not found", variants: [], placement: [] }
+        : rowPreset.items.length === 0
+        ? { status: "No data" as const, title: "", highlights: "", notes: "Missing preset", output: "Missing preset", variants: [], placement: [] }
+        : generateTitle({
+          marketplace: marketId(row.marketplace),
+          customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketId(row.marketplace) === "custom" ? highlightsOn : undefined },
+          product: product
+            ? { ...product, brand: row.brand || previewBrand || product.brand }
+            : { vpn: row.vpn, brand: row.brand || previewBrand, category, attributes: {} },
+          fitment: rowFitment,
+          vehicles,
+          preset: rowPreset,
+          fitmentMode: row.fitmentMode,
+          checkedAttributes: checkedForBulk(category, product?.category || "", checked, attributeColumns(products, product?.category || category)),
+          existingTitles: titles,
+          batchTitles: batch,
+        });
       if (result.title) batch.push({ brand: row.brand || previewBrand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
       const flags = result.notes;
       return {
@@ -331,8 +454,15 @@ export default function TitleGeneratorPanel() {
         Notes: flags,
       };
     });
+    const notes = [
+      parsed.notes.join(" "),
+      parsed.invalid ? `${parsed.invalid} request row${parsed.invalid === 1 ? "" : "s"} skipped.` : "",
+      missingVpn ? `${missingVpn} row${missingVpn === 1 ? "" : "s"} use a VPN that is not in the loaded products.` : "",
+      missingPreset ? `${missingPreset} row${missingPreset === 1 ? "" : "s"} have no preset items.` : "",
+    ].filter(Boolean).join(" ");
+    setBulkNotice(notes);
     setBulkRows(output);
-    setSection("generate");
+    setBulkRun("ready");
   }
 
   const pairs = useMemo(() => crossBrandDuplicatePairs(titles), [titles]);
@@ -427,6 +557,42 @@ export default function TitleGeneratorPanel() {
                 </>
               ) : null}
             </div>
+            <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-end">
+              <label className="min-w-0 flex-1 text-sm font-medium text-slate-800" htmlFor="gen-vpn">VPN
+                <input id="gen-vpn" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal" value={vpn} onChange={(event) => setVpn(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); generateSingle(); } }} />
+              </label>
+              <button type="button" onClick={generateSingle} disabled={singleRun === "loading"} className="rounded-lg bg-blue-600 px-6 py-2.5 text-base font-semibold text-white disabled:opacity-60">
+                {singleRun === "loading" ? "Generating…" : "Generate"}
+              </button>
+            </div>
+            <div ref={singleResultsRef} tabIndex={-1} aria-live="polite" className="scroll-mt-24 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+              {singleRun === "loading" ? <p className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-800" role="status">Generating the title…</p> : null}
+              {singleRun === "error" ? <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800" role="alert">{singleError}</p> : null}
+              {singleRun === "idle" && singleBlocker() ? <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">{singleBlocker()}</p> : null}
+              {singleRun === "idle" && !singleBlocker() ? <p className="text-sm text-slate-500">Click Generate to build the title and highlights for this VPN.</p> : null}
+              {singleRun === "ready" && singleResult ? (
+                <div className="rounded-xl border border-blue-200 bg-white p-4 text-sm shadow-sm">
+                  {singleStamp !== singleStampNow ? <p className="mb-3 text-xs font-medium text-amber-800">The preset or VPN changed. Click Generate to update this result.</p> : null}
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Title</p>
+                    <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => void navigator.clipboard.writeText(singleResult.title)}>Copy</button>
+                  </div>
+                  <p className="mt-1 font-medium text-slate-900">{singleResult.title || "—"}</p>
+                  <p className="mt-1 text-slate-500">{singleResult.title.length}/{limits.title || "no limit"} title characters</p>
+                  {marketplace === "amazon" || (marketplace === "custom" && highlightsOn) ? (
+                    <>
+                      <div className="mt-3 flex items-center justify-between gap-3">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Highlights</p>
+                        <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => void navigator.clipboard.writeText(singleResult.highlights)}>Copy</button>
+                      </div>
+                      <p className="mt-1 text-slate-800">{singleResult.highlights || "—"}</p>
+                      <p className="mt-1 text-slate-500">{singleResult.highlights.length}/{marketplace === "amazon" ? limits.highlights : customHighlights || "no limit"} highlight characters</p>
+                    </>
+                  ) : <p className="mt-3 text-slate-500">This marketplace has no highlights.</p>}
+                  {singleResult.notes ? <p className="mt-2 font-medium text-red-700">{singleResult.notes}</p> : null}
+                </div>
+              ) : null}
+            </div>
             <PresetEditor
               preset={preset}
               onChange={updatePreset}
@@ -441,58 +607,53 @@ export default function TitleGeneratorPanel() {
               onBrand={setPreviewBrand}
               vehicleType={previewVehicleType(fitment, vehicles, vpn)}
             />
-            <label className="block text-sm text-slate-600">VPN preview
-              <input className="mt-1 w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2" value={vpn} onChange={(event) => setVpn(event.target.value)} />
-            </label>
-            {preview ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Title</p>
-                  <button type="button" className="text-xs font-medium text-blue-700" onClick={() => void navigator.clipboard.writeText(preview.title)}>Copy</button>
-                </div>
-                <p className="mt-1 font-medium text-slate-900">{preview.title || "—"}</p>
-                <p className="mt-1 text-slate-500">{preview.title.length}/{limits.title} title characters</p>
-                {marketplace === "amazon" || marketplace === "custom" ? (
-                  <>
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Highlights</p>
-                      <button type="button" className="text-xs font-medium text-blue-700" onClick={() => void navigator.clipboard.writeText(preview.highlights)}>Copy</button>
-                    </div>
-                    <p className="mt-1 text-slate-800">{preview.highlights || "—"}</p>
-                    <p className="mt-1 text-slate-500">{preview.highlights.length}/{marketplace === "amazon" ? limits.highlights : customHighlights || "no limit"} highlight characters</p>
-                  </>
-                ) : <p className="mt-3 text-slate-500">This marketplace has no highlights.</p>}
-                {preview.notes ? <p className="mt-2 font-medium text-red-700">{preview.notes}</p> : null}
-              </div>
-            ) : <p className="text-sm text-slate-500">No product for that VPN.</p>}
           </Card>
           <Card className="space-y-3 p-5">
             <h3 className="font-semibold text-slate-800">Bulk requests</h3>
-            <p className="text-xs text-slate-500">Columns: Marketplace, Brand, Marketplace SKU, VPN, Fitment Specific/Universal.</p>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
-              <UploadCloud className="h-4 w-4" /> Upload request sheet
-              <input id="bulk-request-file" type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void runBulk(file))} />
-            </label>
-            {bulkRows.length > 0 ? (
-              <>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => downloadCsv("title-generator.csv", bulkRows)}><Download className="mr-2 h-4 w-4" /> CSV</Button>
-                  <Button variant="outline" onClick={() => void downloadXlsx("title-generator.xlsx", bulkRows)}><FileSpreadsheet className="mr-2 h-4 w-4" /> XLSX</Button>
-                </div>
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full min-w-[760px] text-left text-xs">
-                    <thead className="bg-slate-50"><tr>{Object.keys(bulkRows[0]).map((header) => <th key={header} className="p-2">{header}</th>)}</tr></thead>
-                    <tbody>
-                      {bulkRows.map((row, index) => (
-                        <tr key={index} className="border-t border-slate-100">
-                          {Object.entries(row).map(([key, value]) => <td key={key} className={`p-2 ${value.startsWith("Duplicate") || value.includes("Missing") || value.includes("No data") || value.includes("Mandatory") ? "font-semibold text-red-700" : "text-slate-700"}`}>{value}</td>)}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            ) : null}
+            <p className="text-xs text-slate-500">Columns: Marketplace, Brand, Marketplace SKU, VPN, Fitment Specific/Universal. A blank Brand uses the Brand name above.</p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800">
+                <UploadCloud className="h-4 w-4" /> {bulkFile ? bulkFile.name : "Choose request sheet"}
+                <input id="bulk-request-file" type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => {
+                  const file = event.target.files?.[0] || null;
+                  event.target.value = "";
+                  setBulkFile(file);
+                  setBulkRun("idle");
+                  setBulkError("");
+                  setBulkNotice("");
+                  setBulkRows([]);
+                }} />
+              </label>
+              <button type="button" onClick={() => void generateBulk()} disabled={bulkRun === "loading"} className="rounded-lg bg-blue-600 px-6 py-2.5 text-base font-semibold text-white disabled:opacity-60">
+                {bulkRun === "loading" ? "Generating…" : "Generate"}
+              </button>
+            </div>
+            <div ref={bulkResultsRef} tabIndex={-1} aria-live="polite" className="scroll-mt-24 space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+              {bulkRun === "loading" ? <p className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-800" role="status">Generating titles…</p> : null}
+              {bulkRun === "error" ? <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800" role="alert">{bulkError}</p> : null}
+              {bulkRun === "idle" ? <p className="text-sm text-slate-500">{bulkFile ? `${bulkFile.name} is ready. Click Generate to build the titles.` : "Choose a request sheet, then click Generate. Results show up here."}</p> : null}
+              {bulkRun === "ready" && bulkNotice ? <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">{bulkNotice}</p> : null}
+              {bulkRun === "ready" && bulkRows.length > 0 ? (
+                <>
+                  <div className="flex gap-2">
+                    <Button variant="outline" onClick={() => downloadCsv("title-generator.csv", bulkRows)}><Download className="mr-2 h-4 w-4" /> CSV</Button>
+                    <Button variant="outline" onClick={() => void downloadXlsx("title-generator.xlsx", bulkRows)}><FileSpreadsheet className="mr-2 h-4 w-4" /> XLSX</Button>
+                  </div>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full min-w-[760px] text-left text-xs">
+                      <thead className="bg-slate-50"><tr>{Object.keys(bulkRows[0]).map((header) => <th key={header} className="p-2">{header}</th>)}</tr></thead>
+                      <tbody>
+                        {bulkRows.map((row, index) => (
+                          <tr key={index} className="border-t border-slate-100">
+                            {Object.entries(row).map(([key, value]) => <td key={key} className={`p-2 ${value.startsWith("Duplicate") || value.includes("Missing") || value.includes("No data") || value.includes("Mandatory") || value.includes("not found") ? "font-semibold text-red-700" : "text-slate-700"}`}>{value}</td>)}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : null}
+            </div>
           </Card>
         </div>
       ) : null}
