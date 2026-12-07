@@ -2,6 +2,14 @@
 
 Headers are matched after trimming, lowercasing, and removing spaces, punctuation, and symbols. `Part Number`, `part_number`, and `part-number` are the same column. Any other column is kept as an attribute on a product row. Blank rows are skipped. A data row missing a required value is counted as invalid and is not saved.
 
+Each upload has a **Download CSV template** button. The files below are those templates: required columns first, then the optional columns, with two or three example rows. A `Color/Finish` cell may list alternatives separated by ` | `; the title uses the first one. A size such as `14 Inch` is read as 14, so the title says `14"` or `14 inch` rather than `14 Inch inch`. A fitment year range is stored as one row per year, and the preview says how many stored rows came from how many lines.
+
+- [Products](title-generator-templates/products.csv) — VPN required; Brand, Category, and every other column optional
+- [Fitment](title-generator-templates/fitment.csv) — Part, Make, and Model required; Submodel and Years optional
+- [Vehicles](title-generator-templates/vehicles.csv) — Year, Make, and Model required; VehicleType, Submodel, and BodyType optional
+- [Existing titles](title-generator-templates/existing-titles.csv) — Brand, SKU, and Title required; Marketplace optional
+- [Bulk request](title-generator-templates/bulk-request.csv) — VPN required; Marketplace, Brand, Marketplace SKU, and Fitment optional
+
 ## Product rows
 
 Required:

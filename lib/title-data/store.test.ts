@@ -8,6 +8,7 @@ import {
   titleDataPrefix,
   titleObjectKey,
   titleStoreConfig,
+  isMissingTitleObject,
   titleStoreStatus,
 } from "./store.ts";
 
@@ -24,6 +25,16 @@ afterEach(() => {
 function clearEnv() {
   for (const key of ENV_KEYS) delete process.env[key];
 }
+
+describe("title object errors", () => {
+  it("treats a missing object as empty and a bad key as an error", () => {
+    assert.equal(isMissingTitleObject({ name: "NoSuchKey" }), true);
+    assert.equal(isMissingTitleObject({ name: "NotFound", $metadata: { httpStatusCode: 404 } }), true);
+    assert.equal(isMissingTitleObject({ name: "InvalidAccessKeyId", $metadata: { httpStatusCode: 403 } }), false);
+    assert.equal(isMissingTitleObject({ name: "AccessDenied", $metadata: { httpStatusCode: 403 } }), false);
+    assert.equal(isMissingTitleObject(new Error("network")), false);
+  });
+});
 
 describe("title data prefix", () => {
   it("keeps every dataset and backup under title-data/", () => {

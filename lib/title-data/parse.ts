@@ -109,17 +109,20 @@ export function parseFitmentMatrix(matrix: string[][]): ParsedUpload<FitmentUplo
   if (part < 0 || make < 0 || model < 0) return { rows: [], invalid: Math.max(0, matrix.length - 1), notes: ["Need part, make, and model columns"] };
   const rows: FitmentUpload[] = [];
   let invalid = 0;
+  let lines = 0;
   matrix.slice(1).forEach((cells) => {
     const id = (cells[part] || "").trim();
     const makeValue = (cells[make] || "").trim();
     const modelValue = (cells[model] || "").trim();
     if (!id || !makeValue || !modelValue) { invalid += 1; return; }
+    lines += 1;
     const years = year >= 0 ? yearsOf(cells[year] || "") : [];
     const trimValue = trim >= 0 ? (cells[trim] || "").trim() : "";
     if (years.length === 0) rows.push({ part: id, make: makeValue, model: modelValue, trim: trimValue, year: 0 });
     else years.forEach((value) => rows.push({ part: id, make: makeValue, model: modelValue, trim: trimValue, year: value }));
   });
-  return { rows, invalid, notes: [] };
+  const notes = rows.length === lines ? [] : [`Year ranges were expanded into one row per year (${rows.length.toLocaleString()} stored rows from ${lines.toLocaleString()} lines).`];
+  return { rows, invalid, notes };
 }
 
 export function parseVehicleMatrix(matrix: string[][]): ParsedUpload<VehicleUpload> {

@@ -35,9 +35,9 @@ export function defaultPreset(category: string): TitlePreset {
     items: known
       ? known.map((item) => ({ ...item }))
       : [
-          { id: "brand", label: "Brand", kind: "T", source: "brand", format: "{v}" },
-          { id: "product", label: "Product", kind: "T", source: "attr:Product", format: "{v}" },
-          { id: "fitment", label: "Fitment", kind: "TH", source: "fitment", format: "{v}" },
+          { id: "brand", label: "Brand name", kind: "T", source: "gen:brand", format: "{v}" },
+          { id: "category", label: "Category", kind: "T", source: "sys:cat", format: "{v}" },
+          { id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for", "Compatible with"], format: "{v}" },
         ],
     phrases: [...GEN_PHRASES],
     leadIn: GEN_FIT_WORDS[0],
@@ -72,18 +72,22 @@ export function pluralKind(kind: string): string {
   return `${kind}s`;
 }
 
+function isFitSource(source: string): boolean {
+  return source === "gen:fit" || source === "fitment";
+}
+
 function withFitWords(input: GenerateInput, words: string[]): GenerateInput {
   return {
     ...input,
     preset: {
       ...input.preset,
-      items: input.preset.items.map((item) => item.source === "gen:fit" ? { ...item, fitWords: words } : item),
+      items: input.preset.items.map((item) => isFitSource(item.source) ? { ...item, fitWords: words } : item),
     },
   };
 }
 
 function candidates(input: GenerateInput): GenerateInput[] {
-  const fit = input.preset.items.find((item) => item.source === "gen:fit");
+  const fit = input.preset.items.find((item) => isFitSource(item.source));
   const words = fit?.fitWords?.length ? fit.fitWords : ["for", "Compatible with"];
   const list = [input];
   for (let index = 1; index < words.length; index += 1) list.push(withFitWords(input, [...words.slice(index), ...words.slice(0, index)]));
@@ -109,7 +113,12 @@ export function generateTitle(input: GenerateInput, existingIndex?: CollisionInd
   for (const variant of candidates(input)) {
     const built = buildInput(variant);
     last = built;
-    if (!built.title || tried.includes(built.title)) continue;
+    if (!built.title) {
+      const status = built.noFit ? "Missing fitment" : built.missMand.length ? "Mandatory missing" : "No data";
+      const notes = built.notes || resultNotes(status, built.left.join("; "));
+      return { status, title: "", highlights: built.hl || "", notes, output: built.out || status, variants: tried, placement: built.placement };
+    }
+    if (tried.includes(built.title)) continue;
     tried.push(built.title);
     const hit = findCollision(built.title, input.product.brand, input.existingTitles, input.batchTitles, existingIndex);
     if (!hit) {

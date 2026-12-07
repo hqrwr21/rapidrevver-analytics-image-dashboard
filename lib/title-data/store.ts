@@ -174,6 +174,14 @@ function decode(body: string, extension: string): unknown {
   return JSON.parse(body);
 }
 
+export function isMissingTitleObject(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const name = "name" in error ? String(error.name) : "";
+  if (name === "NoSuchKey" || name === "NotFound") return true;
+  const status = "$metadata" in error ? (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode : undefined;
+  return status === 404;
+}
+
 async function readKey(bucket: string, key: string): Promise<string | null> {
   assertTitleObjectKey(key);
   const hit = cache.get(cacheKey(bucket, key));
@@ -186,7 +194,8 @@ async function readKey(bucket: string, key: string): Promise<string | null> {
     return body;
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Refusing")) throw error;
-    return null;
+    if (isMissingTitleObject(error)) return null;
+    throw error;
   }
 }
 
