@@ -28,20 +28,49 @@ export const GEN_REF_FORMATS: Record<string, PresetItem[]> = {
   Hubcaps: referencePresetItems(),
 };
 
-export function defaultPreset(category: string): TitlePreset {
+const TITLE_EXTRAS: { needs: string[]; item: PresetItem }[] = [
+  { needs: ["size", "wheel diameter"], item: { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" } },
+];
+
+const CATALOG_EXTRAS: { needs: string[]; item: PresetItem }[] = [
+  { needs: ["color/finish", "color", "finish"], item: { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "{v}", hlFormat: "{v} Finish", highlightsFirst: true } },
+  { needs: ["material"], item: { id: "material", label: "Material", kind: "TH", source: "v:Material", format: "{v}", hlFormat: "Durable {v} Construction", highlightsFirst: true } },
+  { needs: ["pack", "quantity"], item: { id: "pack", label: "Quantity (Set Of)", kind: "TH", source: "v:Quantity (Set Of)", format: "{n} Pc|{n}-Pack", hlFormat: "Set of {n}", highlightsFirst: true } },
+  { needs: ["mounting", "style"], item: { id: "mount", label: "Mounting / Installation Type", kind: "O", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "Easy {v} Installation", highlightsFirst: true } },
+];
+
+/** A saved preset that is only the old Brand + Category + Fitment fallback cannot fill highlights. */
+export function isThinFallback(preset: TitlePreset): boolean {
+  const sources = preset.items.map((item) => item.source).sort().join("|");
+  return sources === "gen:brand|gen:fit|sys:cat" || sources === "brand|fitment|sys:cat";
+}
+
+export function defaultPreset(category: string, columns?: string[]): TitlePreset {
   const known = GEN_REF_FORMATS[category];
-  return {
-    category,
-    items: known
-      ? known.map((item) => ({ ...item }))
-      : [
-          { id: "brand", label: "Brand name", kind: "T", source: "gen:brand", format: "{v}" },
-          { id: "category", label: "Category", kind: "T", source: "sys:cat", format: "{v}" },
-          { id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for", "Compatible with"], format: "{v}" },
-        ],
-    phrases: [...GEN_PHRASES],
-    leadIn: GEN_FIT_WORDS[0],
-  };
+  if (known) {
+    return { category, items: known.map((item) => ({ ...item })), phrases: [...GEN_PHRASES], leadIn: GEN_FIT_WORDS[0] };
+  }
+  const available = columns?.map((column) => column.toLowerCase());
+  const include = (needs: string[]) => !available || needs.some((need) => available.includes(need));
+  const items: PresetItem[] = [
+    { id: "brand", label: "Brand name", kind: "T", source: "gen:brand", format: "{v}" },
+    { id: "category", label: "Category", kind: "T", source: "sys:cat", format: "{v}" },
+  ];
+  for (const extra of TITLE_EXTRAS) {
+    if (include(extra.needs)) items.push({ ...extra.item });
+  }
+  items.push({ id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for", "Compatible with"] });
+  for (const extra of CATALOG_EXTRAS) {
+    if (include(extra.needs)) items.push({ ...extra.item });
+  }
+  return { category, items, phrases: [...GEN_PHRASES], leadIn: GEN_FIT_WORDS[0] };
+}
+
+export function highlightsReason(marketplace: MarketplaceId, highlightsOn: boolean, highlights: string): string {
+  if (highlights.trim()) return "";
+  if (marketplace === "ebay" || marketplace === "walmart") return "This marketplace has no highlights.";
+  if (marketplace === "custom" && !highlightsOn) return "Highlights are turned off.";
+  return "Nothing was left for the highlights. The title had room for every item.";
 }
 
 export function limitsFor(marketplace: MarketplaceId, custom?: TitleLimits): TitleLimits {

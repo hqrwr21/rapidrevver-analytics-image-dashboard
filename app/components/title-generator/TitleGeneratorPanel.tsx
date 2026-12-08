@@ -9,6 +9,8 @@ import {
   checkedForBulk,
   defaultPreset,
   generateTitle,
+  highlightsReason,
+  isThinFallback,
   limitsFor,
   renderedTitles,
 } from "../../../lib/title-engine/generate";
@@ -218,8 +220,9 @@ export default function TitleGeneratorPanel() {
     }).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not reach title storage."));
   }, []);
 
-  const preset = presets.find((item) => item.category.toLowerCase() === category.toLowerCase()) || defaultPreset(category);
   const columns = useMemo(() => attributeColumns(products, category), [products, category]);
+  const savedPreset = presets.find((item) => item.category.toLowerCase() === category.toLowerCase());
+  const preset = savedPreset && !isThinFallback(savedPreset) ? savedPreset : defaultPreset(category, columns);
   const limits = limitsFor(marketplace, { title: customTitle, highlights: customHighlights });
 
   const preview = useMemo(() => {
@@ -462,7 +465,9 @@ export default function TitleGeneratorPanel() {
       const row = parsed.rows[index];
       const product = products.find((item) => item.vpn.toLowerCase() === row.vpn.toLowerCase());
       const rowFitment = fitment.filter((item) => item.part.toLowerCase() === row.vpn.toLowerCase());
-      const rowPreset = presets.find((item) => item.category.toLowerCase() === (product?.category || "").toLowerCase()) || defaultPreset(product?.category || category);
+      const rowCategory = product?.category || category;
+      const savedRow = presets.find((item) => item.category.toLowerCase() === rowCategory.toLowerCase());
+      const rowPreset = savedRow && !isThinFallback(savedRow) ? savedRow : defaultPreset(rowCategory, attributeColumns(products, rowCategory));
       if (!product) missingVpn += 1;
       if (product && rowPreset.items.length === 0) missingPreset += 1;
       const result = !product
@@ -642,10 +647,10 @@ export default function TitleGeneratorPanel() {
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Highlights</p>
                         <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => void copyText("highlights", singleResult.highlights)}>{copied === "highlights" ? "Copied" : copied === "highlights failed" ? "Copy failed" : "Copy"}</button>
                       </div>
-                      <p className="mt-1 text-slate-800">{singleResult.highlights || "—"}</p>
+                      <p className="mt-1 text-slate-800">{singleResult.highlights || highlightsReason(marketplace, highlightsOn, singleResult.highlights)}</p>
                       <p className="mt-1 text-slate-500">{singleResult.highlights.length}/{marketplace === "amazon" ? limits.highlights : customHighlights || "no limit"} highlight characters</p>
                     </>
-                  ) : <p className="mt-3 text-slate-500">This marketplace has no highlights.</p>}
+                  ) : <p className="mt-3 text-slate-500">{highlightsReason(marketplace, highlightsOn, "")}</p>}
                   {singleResult.notes ? <p className="mt-2 font-medium text-red-700">{singleResult.notes}</p> : null}
                 </div>
               ) : null}
