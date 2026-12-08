@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs } from "./duplicates.ts";
-import { checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes } from "./generate.ts";
+import { checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
 import type { GenerateInput } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
 
@@ -120,11 +120,6 @@ describe("T / TH / O and missing data", () => {
   });
 
   it("reads Color/Finish and a size written as 14 Inch", () => {
-    const preset = defaultPreset("Wheel Cover");
-    preset.items.push(
-      { id: "size", label: "Size", kind: "T", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch' },
-      { id: "color", label: "Color", kind: "T", source: "v:Color", format: "{v}" },
-    );
     const result = generateTitle({
       marketplace: "amazon",
       product: {
@@ -135,18 +130,35 @@ describe("T / TH / O and missing data", () => {
       },
       fitment: [{ part: "49514BLK", make: "Mitsubishi", model: "Mirage", trim: "ES", year: 2017 }],
       vehicles: [{ year: 2017, make: "Mitsubishi", model: "Mirage", vehicleType: "Car", submodel: "ES", bodyType: "Sedan" }],
-      preset,
+      preset: defaultPreset("Wheel Cover"),
       fitmentMode: "specific",
       checkedAttributes: [],
       existingTitles: [],
       batchTitles: [],
     });
-    assert.match(result.title, /14 inch/);
+    assert.match(result.title, /14 inch|14"/);
     assert.equal(result.title.includes("Inch inch"), false);
-    assert.match(result.title, /Gloss Black/);
-    assert.equal(result.title.includes("Painted"), false);
+    assert.match(result.highlights, /Gloss Black/);
+    assert.match(result.highlights, /ABS Plastic/);
+    assert.equal(result.highlights.includes("Painted"), false);
     assert.equal(result.title.includes("Wheel Cover"), true);
     assert.equal(result.notes.includes("Mandatory missing"), false);
+    assert.equal(highlightsReason("amazon", true, result.highlights), "");
+    assert.match(highlightsReason("ebay", true, ""), /no highlights/);
+    assert.match(highlightsReason("amazon", true, ""), /title had room/);
+  });
+
+  it("leaves size and material out of a category that has neither column", () => {
+    const preset = defaultPreset("Door Mirror Cover", ["Color/Finish", "Pack", "Description"]);
+    assert.equal(preset.items.some((item) => item.source === "v:Wheel Diameter (in)"), false);
+    assert.equal(preset.items.some((item) => item.source === "v:Material"), false);
+    assert.equal(preset.items.some((item) => item.source === "v:Color" && item.highlightsFirst), true);
+    assert.equal(isThinFallback(defaultPreset("Wheel Cover")), false);
+    assert.equal(isThinFallback({ category: "Wheel Cover", items: [
+      { id: "brand", label: "Brand name", kind: "T", source: "gen:brand" },
+      { id: "category", label: "Category", kind: "T", source: "sys:cat" },
+      { id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit" },
+    ], phrases: [], leadIn: "for" }), true);
   });
 
   it("rotates fitment wording when the preset still calls the source fitment", () => {
