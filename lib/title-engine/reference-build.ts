@@ -93,10 +93,52 @@ function yearsOf(vehicle: RefVehicle): Set<number> {
   return years;
 }
 
+const acesIndexCache = new WeakMap<AcesHit[], Map<string, AcesHit[]>>();
+const vehicleAcesCache = new WeakMap<VehicleRow[], AcesHit[]>();
+
+function acesIndex(aces: AcesHit[]): Map<string, AcesHit[]> {
+  const cached = acesIndexCache.get(aces);
+  if (cached) return cached;
+  const index = new Map<string, AcesHit[]>();
+  for (const row of aces) {
+    const key = `${row.mk}\0${row.md}`;
+    const list = index.get(key);
+    if (list) list.push(row);
+    else index.set(key, [row]);
+  }
+  acesIndexCache.set(aces, index);
+  return index;
+}
+
+function acesFor(vehicles: VehicleRow[]): AcesHit[] {
+  const cached = vehicleAcesCache.get(vehicles);
+  if (cached) return cached;
+  const aces = vehicles.map((vehicle) => ({
+    y: vehicle.year,
+    mk: vehicle.make.toLowerCase(),
+    md: vehicle.model.toLowerCase(),
+    sb: vehicle.submodel.toLowerCase(),
+    st: styleOf(vehicle.bodyType, vehicle.vehicleType),
+  }));
+  vehicleAcesCache.set(vehicles, aces);
+  return aces;
+}
+
+function bareDiameter(value: string): string {
+  const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*(?:["”]|in(?:ch(?:es)?)?)$/i);
+  return match ? match[1] : value.trim();
+}
+
+function firstAlternative(value: string): string {
+  const first = value.split("|").map((part) => part.trim()).find(Boolean);
+  return first || value.trim();
+}
+
 function vehicleTypes(lines: { make?: string; model?: string; sub?: string; from?: number; to?: number; segs?: string[] }[], aces: AcesHit[]): string[] {
+  const index = acesIndex(aces);
   const counts = new Map<string, number>();
   for (const line of lines) {
-    const pool = aces.filter((row) => row.mk === String(line.make || "").toLowerCase() && row.md === String(line.model || "").toLowerCase());
+    const pool = index.get(`${String(line.make || "").toLowerCase()}\0${String(line.model || "").toLowerCase()}`) || [];
     if (!pool.length) continue;
     const years = yearsOf({ make: line.make || "", model: line.model || "", sub: line.sub || "", from: line.from || 0, to: line.to || 0, segs: line.segs });
     const sub = String(line.sub || "").toLowerCase();
@@ -509,7 +551,7 @@ export function referenceBuild(row: RefRow, recipe: RefRecipe, ctx: RefContext, 
 const ATTRIBUTE_ALIASES: Record<string, string[]> = {
   "v:Wheel Diameter (in)": ["size", "wheel diameter", "wheel diameter (in)", "wheel size"],
   "v:Mounting / Installation Type": ["style", "mounting", "mounting / installation type", "installation"],
-  "v:Color": ["color"],
+  "v:Color": ["color", "color/finish", "colorfinish"],
   "v:Finish": ["finish"],
   "v:Material": ["material"],
   "v:Quantity (Set Of)": ["pack", "quantity", "quantity (set of)", "set of"],
@@ -518,12 +560,18 @@ const ATTRIBUTE_ALIASES: Record<string, string[]> = {
 };
 
 function attributeValue(attributes: Record<string, string>, key: string): string {
-  if (attributes[key]) return attributes[key];
-  const names = new Set([key.toLowerCase(), ...(ATTRIBUTE_ALIASES[key] || []).map((name) => name.toLowerCase())]);
-  for (const [column, value] of Object.entries(attributes)) {
-    if (names.has(column.toLowerCase())) return value;
+  let value = "";
+  if (attributes[key]) value = attributes[key];
+  else {
+    const names = new Set([key.toLowerCase(), ...(ATTRIBUTE_ALIASES[key] || []).map((name) => name.toLowerCase())]);
+    for (const [column, columnValue] of Object.entries(attributes)) {
+      if (names.has(column.toLowerCase())) { value = columnValue; break; }
+    }
   }
-  return "";
+  if (!value) return "";
+  if (key === "v:Color" || key === "v:Finish") return firstAlternative(value);
+  if (key === "v:Wheel Diameter (in)") return bareDiameter(value);
+  return value;
 }
 
 function styleOf(bodyType: string, vehicleType: string): string {
@@ -544,15 +592,10 @@ export function inputToReference(input: GenerateInput): { row: RefRow; recipe: R
     group.to = Math.max(group.to || row.year, row.year || group.to);
     groups.set(key, group);
   }
-  const aces: AcesHit[] = input.vehicles.map((vehicle: VehicleRow) => ({
-    y: vehicle.year,
-    mk: vehicle.make.toLowerCase(),
-    md: vehicle.model.toLowerCase(),
-    sb: vehicle.submodel.toLowerCase(),
-    st: styleOf(vehicle.bodyType, vehicle.vehicleType),
-  }));
+  const aces = acesFor(input.vehicles);
   const fit = input.fitment.length ? { d: { veh: [...groups.values()], aces, label: input.product.category } } : null;
   const data: Record<string, string> = { ...input.product.attributes };
+  if (input.product.category) data["sys:cat"] = input.product.category;
   for (const item of input.preset.items) {
     const value = attributeValue(input.product.attributes, item.source);
     if (value && !data[item.source]) data[item.source] = value;

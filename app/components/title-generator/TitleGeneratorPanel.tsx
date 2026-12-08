@@ -22,12 +22,12 @@ import {
   parseProductMatrix,
   parseTitleMatrix,
   parseVehicleMatrix,
-  type BulkUpload,
   type FitmentUpload,
   type ProductUpload,
   type TitleUpload,
   type VehicleUpload,
 } from "../../../lib/title-data/parse";
+import { BULK_PREVIEW_LIMIT, TITLE_TEMPLATES, bulkPreview, commitNotice, type TemplateName } from "../../../lib/title-data/templates";
 
 type Kind = "products" | "fitment" | "vehicles" | "titles";
 type Pending = { kind: Kind; rows: unknown[]; invalid: number; notes: string[]; label: string };
@@ -73,6 +73,18 @@ function downloadBlob(filename: string, blob: Blob) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+function downloadTemplate(name: TemplateName) {
+  const template = TITLE_TEMPLATES[name];
+  downloadBlob(template.filename, new Blob([`\uFEFF${template.csv}`], { type: "text/csv;charset=utf-8" }));
+}
+
+function categoryWithProducts(list: { category: string }[], current: string): string {
+  if (list.some((item) => item.category.toLowerCase() === current.toLowerCase())) return current;
+  const counts = new Map<string, number>();
+  for (const item of list) if (item.category) counts.set(item.category, (counts.get(item.category) || 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] || current;
 }
 
 function downloadCsv(filename: string, rows: Record<string, string>[]) {
@@ -173,6 +185,7 @@ export default function TitleGeneratorPanel() {
   const [singleError, setSingleError] = useState("");
   const [singleResult, setSingleResult] = useState<GenerateResult | null>(null);
   const [singleStamp, setSingleStamp] = useState("");
+  const [copied, setCopied] = useState("");
   const [message, setMessage] = useState("");
   const singleResultsRef = useRef<HTMLDivElement>(null);
   const bulkResultsRef = useRef<HTMLDivElement>(null);
@@ -193,14 +206,16 @@ export default function TitleGeneratorPanel() {
         readTitleDataset("titles"),
         readTitleDataset("presets"),
       ]);
-      setProducts(Array.isArray(loadedProducts) ? loadedProducts as ProductUpload[] : []);
+      const nextProducts = Array.isArray(loadedProducts) ? loadedProducts as ProductUpload[] : [];
+      setProducts(nextProducts);
+      setCategory((current) => categoryWithProducts(nextProducts, current));
       setFitment(Array.isArray(loadedFitment) ? loadedFitment as FitmentUpload[] : []);
       setVehicles(Array.isArray(loadedVehicles) ? loadedVehicles as VehicleUpload[] : []);
       setTitles(Array.isArray(loadedTitles) ? loadedTitles as TitleUpload[] : []);
       const stored = splitPresetFile(loadedPresets);
       setPresets(stored.presets);
       setFormats(stored.formats);
-    }).catch(() => setMessage("Could not reach title storage."));
+    }).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not reach title storage."));
   }, []);
 
   const preset = presets.find((item) => item.category.toLowerCase() === category.toLowerCase()) || defaultPreset(category);
@@ -305,10 +320,29 @@ export default function TitleGeneratorPanel() {
     }, 50);
   }
 
-  async function persist(kind: Kind | "presets", rows: unknown, mode: "replace" | "append") {
-    if (!configured) return;
+  async function persist(kind: Kind | "presets", rows: unknown, mode: "replace" | "append"): Promise<string | null> {
+    if (!configured) return null;
     const result = await writeTitleDataset(kind, rows, mode);
-    if (!result.ok) setMessage(result.error);
+    return result.ok ? null : result.error;
+  }
+
+  async function copyText(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+      return;
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      setCopied(ok ? label : `${label} failed`);
+    }
   }
 
   async function onUpload(kind: Kind, file: File) {
@@ -332,24 +366,27 @@ export default function TitleGeneratorPanel() {
       return;
     }
     const apply = <T,>(current: T[]) => (mode === "replace" ? pending.rows as T[] : [...current, ...(pending.rows as T[])]);
+    let error: string | null = null;
     if (pending.kind === "products") {
       const next = apply(products);
       setProducts(next);
-      await persist("products", next, "replace");
+      setCategory((current) => categoryWithProducts(next, current));
+      error = await persist("products", next, "replace");
     } else if (pending.kind === "fitment") {
       const next = apply(fitment);
       setFitment(next);
-      await persist("fitment", next, "replace");
+      error = await persist("fitment", next, "replace");
     } else if (pending.kind === "vehicles") {
       const next = apply(vehicles);
       setVehicles(next);
-      await persist("vehicles", next, "replace");
+      error = await persist("vehicles", next, "replace");
     } else {
       const next = apply(titles);
       setTitles(next);
-      await persist("titles", next, "replace");
+      error = await persist("titles", next, "replace");
     }
-    setMessage(`${mode === "replace" ? "Replaced" : "Appended"} ${pending.rows.length} ${pending.kind} rows${configured ? "" : " in this session"}.`);
+    const notice = commitNotice(mode, pending.rows.length, pending.kind, !error, Boolean(configured));
+    setMessage(notice || `${error} The rows are in this session only.`);
     setPending(null);
   }
 
@@ -368,10 +405,11 @@ export default function TitleGeneratorPanel() {
     setMessage("Sample Wheel Skins loaded in this session. WS18 collides with every Fuel Rider variant.");
   }
 
-  function savePresetFile(nextPresets: TitlePreset[], nextFormats: PresetFormat[]) {
+  async function savePresetFile(nextPresets: TitlePreset[], nextFormats: PresetFormat[]) {
     setPresets(nextPresets);
     setFormats(nextFormats);
-    if (configured) void persist("presets", { presets: nextPresets, formats: nextFormats }, "replace");
+    const error = await persist("presets", { presets: nextPresets, formats: nextFormats }, "replace");
+    if (error) setMessage(`${error} The preset is in this session only.`);
   }
 
   function updatePreset(next: TitlePreset) {
@@ -418,7 +456,10 @@ export default function TitleGeneratorPanel() {
     const existingIndex = createCollisionIndex(titles);
     let missingVpn = 0;
     let missingPreset = 0;
-    const output = parsed.rows.map((row: BulkUpload) => {
+    const output: Record<string, string>[] = [];
+    for (let index = 0; index < parsed.rows.length; index += 1) {
+      if (index > 0 && index % 250 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+      const row = parsed.rows[index];
       const product = products.find((item) => item.vpn.toLowerCase() === row.vpn.toLowerCase());
       const rowFitment = fitment.filter((item) => item.part.toLowerCase() === row.vpn.toLowerCase());
       const rowPreset = presets.find((item) => item.category.toLowerCase() === (product?.category || "").toLowerCase()) || defaultPreset(product?.category || category);
@@ -442,7 +483,7 @@ export default function TitleGeneratorPanel() {
         }, existingIndex);
       if (result.title) batch.push({ brand: row.brand || previewBrand || product?.brand || "", sku: row.sku || row.vpn, marketplace: row.marketplace, title: result.title });
       const flags = result.notes;
-      return {
+      output.push({
         "Output (characters)": result.output,
         Marketplace: row.marketplace,
         Brand: row.brand || previewBrand || product?.brand || "",
@@ -452,8 +493,8 @@ export default function TitleGeneratorPanel() {
         Title: result.title,
         Highlights: result.highlights,
         Notes: flags,
-      };
-    });
+      });
+    }
     const notes = [
       parsed.notes.join(" "),
       parsed.invalid ? `${parsed.invalid} request row${parsed.invalid === 1 ? "" : "s"} skipped.` : "",
@@ -493,6 +534,7 @@ export default function TitleGeneratorPanel() {
         </div>
       ) : null}
       {message ? <p className="text-sm text-slate-600">{message}</p> : null}
+      <p className="text-sm text-slate-600">{products.length.toLocaleString()} products · {fitment.length.toLocaleString()} fitment rows · {vehicles.length.toLocaleString()} vehicles · {titles.length.toLocaleString()} existing titles</p>
       <div className="flex flex-wrap gap-2">
         {(["ingest", "generate", "titles", "dupes"] as const).map((id) => (
           <button key={id} type="button" onClick={() => { if (id === "dupes") setPairsReady(false); setSection(id); }} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${section === id ? "bg-blue-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}>
@@ -511,10 +553,13 @@ export default function TitleGeneratorPanel() {
             <Card key={kind} className="space-y-3 p-5">
               <h3 className="font-semibold text-slate-800">{title}</h3>
               <p className="text-xs text-slate-500">{help}</p>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
-                <UploadCloud className="h-4 w-4" /> Upload CSV/XLSX
-                <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void onUpload(kind, file))} />
-              </label>
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
+                  <UploadCloud className="h-4 w-4" /> Upload CSV/XLSX
+                  <input id={`${kind}-file`} type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void onUpload(kind, file))} />
+                </label>
+                <Button variant="outline" onClick={() => downloadTemplate(kind)}><Download className="mr-2 h-4 w-4" /> Download CSV template</Button>
+              </div>
               <p className="text-xs text-slate-500">{kind === "products" ? products.length : kind === "fitment" ? fitment.length : vehicles.length} stored</p>
             </Card>
           ))}
@@ -587,7 +632,7 @@ export default function TitleGeneratorPanel() {
                   {singleStamp !== singleStampNow ? <p className="mb-3 text-xs font-medium text-amber-800">The preset or VPN changed. Click Generate to update this result.</p> : null}
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Title</p>
-                    <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => void navigator.clipboard.writeText(singleResult.title)}>Copy</button>
+                    <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => void copyText("title", singleResult.title)}>{copied === "title" ? "Copied" : copied === "title failed" ? "Copy failed" : "Copy"}</button>
                   </div>
                   <p className="mt-1 font-medium text-slate-900">{singleResult.title || "—"}</p>
                   <p className="mt-1 text-slate-500">{singleResult.title.length}/{limits.title || "no limit"} title characters</p>
@@ -595,7 +640,7 @@ export default function TitleGeneratorPanel() {
                     <>
                       <div className="mt-3 flex items-center justify-between gap-3">
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Highlights</p>
-                        <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => void navigator.clipboard.writeText(singleResult.highlights)}>Copy</button>
+                        <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => void copyText("highlights", singleResult.highlights)}>{copied === "highlights" ? "Copied" : copied === "highlights failed" ? "Copy failed" : "Copy"}</button>
                       </div>
                       <p className="mt-1 text-slate-800">{singleResult.highlights || "—"}</p>
                       <p className="mt-1 text-slate-500">{singleResult.highlights.length}/{marketplace === "amazon" ? limits.highlights : customHighlights || "no limit"} highlight characters</p>
@@ -636,6 +681,7 @@ export default function TitleGeneratorPanel() {
                   setBulkRows([]);
                 }} />
               </label>
+              <Button variant="outline" onClick={() => downloadTemplate("bulk")}><Download className="mr-2 h-4 w-4" /> Download CSV template</Button>
               <button type="button" onClick={() => void generateBulk()} disabled={bulkRun === "loading"} className="rounded-lg bg-blue-600 px-6 py-2.5 text-base font-semibold text-white disabled:opacity-60">
                 {bulkRun === "loading" ? "Generating…" : "Generate"}
               </button>
@@ -651,11 +697,12 @@ export default function TitleGeneratorPanel() {
                     <Button variant="outline" onClick={() => downloadCsv("title-generator.csv", bulkRows)}><Download className="mr-2 h-4 w-4" /> CSV</Button>
                     <Button variant="outline" onClick={() => void downloadXlsx("title-generator.xlsx", bulkRows)}><FileSpreadsheet className="mr-2 h-4 w-4" /> XLSX</Button>
                   </div>
+                  {bulkPreview(bulkRows).hidden > 0 ? <p className="text-sm text-slate-600">Showing the first {BULK_PREVIEW_LIMIT.toLocaleString()} of {bulkRows.length.toLocaleString()} rows. The CSV and XLSX downloads include every row.</p> : null}
                   <div className="overflow-x-auto rounded-xl border border-slate-200">
                     <table className="w-full min-w-[760px] text-left text-xs">
                       <thead className="bg-slate-50"><tr>{Object.keys(bulkRows[0]).map((header) => <th key={header} className="p-2">{header}</th>)}</tr></thead>
                       <tbody>
-                        {bulkRows.map((row, index) => (
+                        {bulkPreview(bulkRows).shown.map((row, index) => (
                           <tr key={index} className="border-t border-slate-100">
                             {Object.entries(row).map(([key, value]) => <td key={key} className={`p-2 ${value.startsWith("Duplicate") || value.includes("Missing") || value.includes("No data") || value.includes("Mandatory") || value.includes("not found") ? "font-semibold text-red-700" : "text-slate-700"}`}>{value}</td>)}
                           </tr>
@@ -674,10 +721,13 @@ export default function TitleGeneratorPanel() {
         <Card className="space-y-3 p-5">
           <h3 className="font-semibold text-slate-800">Existing titles</h3>
           <p className="text-sm text-slate-500">OxGord, Fuel Rider, and MotorUp America are checked against each other. Same-brand titles are allowed.</p>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
-            <UploadCloud className="h-4 w-4" /> Upload titles CSV/XLSX
-            <input type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void onUpload("titles", file))} />
-          </label>
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
+              <UploadCloud className="h-4 w-4" /> Upload titles CSV/XLSX
+              <input id="titles-file" type="file" accept=".csv,.xlsx,.xls,text/csv" className="hidden" onChange={(event) => takeFile(event, (file) => void onUpload("titles", file))} />
+            </label>
+            <Button variant="outline" onClick={() => downloadTemplate("titles")}><Download className="mr-2 h-4 w-4" /> Download CSV template</Button>
+          </div>
           <p className="text-xs text-slate-500">{titles.length} stored</p>
           {pending?.kind === "titles" ? (
             <div className="space-y-2">

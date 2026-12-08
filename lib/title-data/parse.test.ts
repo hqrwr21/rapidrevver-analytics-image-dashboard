@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   parseBulkMatrix,
@@ -8,6 +9,7 @@ import {
   parseTitleMatrix,
   parseVehicleMatrix,
 } from "./parse.ts";
+import { TITLE_TEMPLATES, bulkPreview, commitNotice } from "./templates.ts";
 
 describe("messy csv", () => {
   it("accepts a BOM, CRLF, quoted commas, blank rows, and extra columns", () => {
@@ -24,6 +26,7 @@ describe("messy csv", () => {
     const parsed = parseFitmentMatrix(parseCsvMatrix("Part,Make,Model,Submodel,Years\nWS17,Nissan,Frontier,SV,1998-02\n"));
     assert.deepEqual(parsed.rows.map((row) => row.year), [1998, 1999, 2000, 2001, 2002]);
     assert.equal(parsed.rows[0].trim, "SV");
+    assert.match(parsed.notes[0], /5 stored rows from 1 line/);
   });
 
   it("parses five thousand product rows", () => {
@@ -54,5 +57,34 @@ describe("messy csv", () => {
 
     const missing = parseProductMatrix(parseCsvMatrix("Color\nBlack\n"));
     assert.match(missing.notes.join(" "), /VPN/);
+  });
+});
+
+describe("csv templates", () => {
+  it("matches the documented files and parses the example rows", () => {
+    const files = {
+      products: "products.csv",
+      fitment: "fitment.csv",
+      vehicles: "vehicles.csv",
+      titles: "existing-titles.csv",
+      bulk: "bulk-request.csv",
+    } as const;
+    for (const [name, file] of Object.entries(files)) {
+      const disk = readFileSync(new URL(`../../docs/title-generator-templates/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n").trim();
+      const code = TITLE_TEMPLATES[name as keyof typeof TITLE_TEMPLATES].csv.replace(/\r\n/g, "\n").trim();
+      assert.equal(code, disk);
+    }
+    const products = parseProductMatrix(parseCsvMatrix(TITLE_TEMPLATES.products.csv));
+    assert.equal(products.rows[0].vpn, "49514BLK");
+    assert.equal(products.rows[0].attributes["Color/Finish"], "Gloss Black");
+    assert.equal(parseFitmentMatrix(parseCsvMatrix(TITLE_TEMPLATES.fitment.csv)).rows[0].make, "Mitsubishi");
+    assert.equal(parseVehicleMatrix(parseCsvMatrix(TITLE_TEMPLATES.vehicles.csv)).rows[2].bodyType, "Sport Utility");
+    assert.equal(parseTitleMatrix(parseCsvMatrix(TITLE_TEMPLATES.titles.csv)).rows[0].title.includes("14\""), true);
+    const bulk = parseBulkMatrix(parseCsvMatrix(TITLE_TEMPLATES.bulk.csv));
+    assert.equal(bulk.rows[2].brand, "");
+    assert.equal(bulk.rows[2].fitmentMode, "universal");
+    assert.deepEqual(bulkPreview([1, 2, 3], 2), { shown: [1, 2], hidden: 1 });
+    assert.equal(commitNotice("replace", 3, "products", false, true), null);
+    assert.match(commitNotice("append", 3, "products", true, false) || "", /in this session/);
   });
 });

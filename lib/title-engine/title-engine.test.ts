@@ -113,8 +113,52 @@ describe("T / TH / O and missing data", () => {
   });
 
   it("flags missing fitment and missing products", () => {
-    assert.equal(generateTitle(wheelInput({ fitment: [] })).status, "Missing fitment");
+    const missing = generateTitle(wheelInput({ fitment: [] }));
+    assert.equal(missing.status, "Missing fitment");
+    assert.match(missing.notes, /no SEMA fitment/);
     assert.equal(generateTitle(wheelInput({ product: { vpn: "", brand: "", category: "", attributes: {} } })).status, "No data");
+  });
+
+  it("reads Color/Finish and a size written as 14 Inch", () => {
+    const preset = defaultPreset("Wheel Cover");
+    preset.items.push(
+      { id: "size", label: "Size", kind: "T", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch' },
+      { id: "color", label: "Color", kind: "T", source: "v:Color", format: "{v}" },
+    );
+    const result = generateTitle({
+      marketplace: "amazon",
+      product: {
+        vpn: "49514BLK",
+        brand: "Fuel Rider",
+        category: "Wheel Cover",
+        attributes: { Size: "14 Inch", "Color/Finish": "Gloss Black | Painted", Material: "ABS Plastic", Pack: "Set of 4" },
+      },
+      fitment: [{ part: "49514BLK", make: "Mitsubishi", model: "Mirage", trim: "ES", year: 2017 }],
+      vehicles: [{ year: 2017, make: "Mitsubishi", model: "Mirage", vehicleType: "Car", submodel: "ES", bodyType: "Sedan" }],
+      preset,
+      fitmentMode: "specific",
+      checkedAttributes: [],
+      existingTitles: [],
+      batchTitles: [],
+    });
+    assert.match(result.title, /14 inch/);
+    assert.equal(result.title.includes("Inch inch"), false);
+    assert.match(result.title, /Gloss Black/);
+    assert.equal(result.title.includes("Painted"), false);
+    assert.equal(result.title.includes("Wheel Cover"), true);
+    assert.equal(result.notes.includes("Mandatory missing"), false);
+  });
+
+  it("rotates fitment wording when the preset still calls the source fitment", () => {
+    const preset = defaultPreset("Hubcaps");
+    preset.items = preset.items.map((item) => item.source === "gen:fit" ? { ...item, source: "fitment" } : item);
+    const first = generateTitle(wheelInput({ preset }));
+    const varied = generateTitle(wheelInput({
+      preset,
+      existingTitles: [{ brand: "Fuel Rider", sku: "FR-1", marketplace: "Amazon", title: first.title }],
+    }));
+    assert.notEqual(varied.title, first.title);
+    assert.equal(varied.notes, "");
   });
 });
 
