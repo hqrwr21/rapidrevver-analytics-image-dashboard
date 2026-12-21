@@ -116,6 +116,7 @@ describe("original highlights parity", () => {
   it("matches Fuel Rider, MotorUp, universal, and an overflowing keyword", () => {
     compare("Fuel Rider", wheelRow, referenceRecipe, { market: "Amazon", brand: "Fuel Rider", fit: "Specific", lim: limits("Amazon") }, wheelFit);
     compare("MotorUp", wheelRow, referenceRecipe, { market: "Amazon", brand: "MotorUp America", fit: "Specific", lim: limits("Amazon") }, wheelFit);
+    compare("Cabrillo", wheelRow, referenceRecipe, { market: "Amazon", brand: "Cabrillo", fit: "Specific", lim: limits("Amazon") }, wheelFit);
     compare("universal", wheelRow, referenceRecipe, { market: "Amazon", brand: "OxGord", fit: "Universal", lim: limits("Amazon") }, wheelFit);
     const crowded: RefRecipe = {
       univ: "Universal Fit",

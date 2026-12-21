@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  brandForImage,
   corePartNumber,
   dualLinks,
+  getBucketForAlbum,
+  IMAGE_BUCKETS,
   indexCatalog,
   linksExportCsv,
   normalizePartNumber,
+  parseBrand,
   parseBulkCsv,
   previewBulkRows,
   type CatalogImage,
@@ -59,6 +63,28 @@ describe("corePartNumber", () => {
   });
 });
 
+describe("brand parsing and buckets", () => {
+  it("maps Cabrillo aliases, album tags, and the cabrillo-media bucket", () => {
+    assert.equal(parseBrand("Cabrillo"), "Cabrillo");
+    assert.equal(parseBrand("cab"), "Cabrillo");
+    assert.equal(parseBrand("CAB"), "Cabrillo");
+    assert.equal(parseBrand("cabrillo-media"), "Cabrillo");
+    assert.equal(parseBrand("Cabrillo Media"), "Cabrillo");
+    assert.equal(IMAGE_BUCKETS.Cabrillo, "cabrillo-media");
+    assert.equal(getBucketForAlbum("[CAB] Hubcaps"), "cabrillo-media");
+    assert.equal(getBucketForAlbum("[FR] Hubcaps"), "fuelrider-media");
+    assert.equal(brandForImage("[CAB] Hubcaps"), "Cabrillo");
+    assert.equal(brandForImage("Uncategorized", "cabrillo-media"), "Cabrillo");
+    assert.equal(brandForImage("OPH Wheel Simulators"), "OxGord");
+  });
+
+  it("builds dual public links for a Cabrillo object", () => {
+    const links = dualLinks({ album: "[CAB] Hubcaps", fileName: "CAB100X1.jpg", bucket: "cabrillo-media" });
+    assert.equal(links.link1, "https://cabrillo-media.s3.us-west-004.backblazeb2.com/images/%5BCAB%5D%20Hubcaps/CAB100X1.jpg");
+    assert.equal(links.link2, "https://s3.us-west-004.backblazeb2.com/cabrillo-media/images/%5BCAB%5D%20Hubcaps/CAB100X1.jpg");
+  });
+});
+
 describe("parseBulkCsv", () => {
   it("accepts BOM, quotes, blank rows, header case, and get links", () => {
     const csv = "\uFEFFpart Number, Brand, Action, Album Name\n" +
@@ -90,6 +116,8 @@ describe("previewBulkRows", () => {
     { name: "[FR] Grille Inserts/GI127X1.jpg", bucket: "fuelrider-media" },
     { name: "OPH Wheel Simulators and Trim Rings/44115SX1.jpg", bucket: "oxgord-media" },
     { name: "[MUA] MUA Impostors/IMP369-X-1pc.jpg", bucket: "motorup-media" },
+    { name: "[CAB] Hubcaps/CAB100X1.jpg", bucket: "cabrillo-media" },
+    { name: "[CAB] Hubcaps/CAB100X4.jpg", bucket: "cabrillo-media" },
   ];
 
   it("matches the core part across albums and respects brand and album filters", () => {
@@ -101,6 +129,7 @@ describe("previewBulkRows", () => {
       "GI127,,download,",
       "44115S,FuelRider,delete,",
       "NOPE,OxGord,download,",
+      "CAB100,cab,get_links,[CAB] Hubcaps",
     ].join("\n"));
     const indexed = indexCatalog(catalog);
     const preview = previewBulkRows(parsed.rows, indexed);
@@ -114,6 +143,10 @@ describe("previewBulkRows", () => {
     assert.equal(preview[3].matches.map((match) => match.fileName).sort().join(","), "FR GI127.jpg,GI127X1.jpg");
     assert.equal(preview[4].duplicate, true);
     assert.equal(preview[5].status, "not_found");
+    assert.equal(preview[6].status, "found");
+    assert.equal(preview[6].brand, "Cabrillo");
+    assert.equal(preview[6].matches.length, 2);
+    assert.equal(preview[6].matches.every((match) => match.bucket === "cabrillo-media"), true);
   });
 });
 

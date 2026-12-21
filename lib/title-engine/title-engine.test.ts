@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs } from "./duplicates.ts";
+import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs, canonicalBrand } from "./duplicates.ts";
 import { checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
 import type { GenerateInput } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
@@ -179,6 +179,11 @@ describe("cross-brand duplicates", () => {
     assert.equal(normalizeTitle("OxGord Black Rim Covers"), normalizeTitle("Fuel Rider black, rim covers"));
     assert.equal(titlesCollide("OxGord Black Rim Covers", "Covers Rim Black by Fuel Rider"), true);
     assert.equal(titlesCollide("OxGord Red Hubcaps", "Fuel Rider Blue Hubcaps"), false);
+    assert.equal(canonicalBrand("Cabrillo"), "Cabrillo");
+    assert.equal(canonicalBrand("cab"), "Cabrillo");
+    assert.equal(canonicalBrand("cabrillo-media"), "Cabrillo");
+    assert.equal(normalizeTitle("Cabrillo Black Rim Covers"), normalizeTitle("OxGord black, rim covers"));
+    assert.equal(titlesCollide("Cabrillo Black Rim Covers", "Covers Rim Black by OxGord"), true);
   });
 
   it("varies the lead-in before flagging, then names the other brand", () => {
@@ -215,8 +220,9 @@ describe("cross-brand duplicates", () => {
       { brand: "OxGord", sku: "A", title: "Black Rim Covers" },
       { brand: "OxGord", sku: "B", title: "Black Rim Covers" },
       { brand: "MotorUp America", sku: "C", title: "black rim covers" },
+      { brand: "Cabrillo", sku: "D", title: "Black Rim Covers" },
     ]);
-    assert.equal(pairs.length, 2);
+    assert.equal(pairs.length, 5);
     assert.equal(pairs.every((pair) => pair.left.brand !== pair.right.brand), true);
   });
 });

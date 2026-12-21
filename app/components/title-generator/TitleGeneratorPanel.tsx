@@ -725,7 +725,7 @@ export default function TitleGeneratorPanel() {
       {section === "titles" ? (
         <Card className="space-y-3 p-5">
           <h3 className="font-semibold text-slate-800">Existing titles</h3>
-          <p className="text-sm text-slate-500">OxGord, Fuel Rider, and MotorUp America are checked against each other. Same-brand titles are allowed.</p>
+          <p className="text-sm text-slate-500">OxGord, Fuel Rider, MotorUp America, and Cabrillo are checked against each other. Same-brand titles are allowed.</p>
           <div className="flex flex-wrap gap-2">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
               <UploadCloud className="h-4 w-4" /> Upload titles CSV/XLSX

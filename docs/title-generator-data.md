@@ -102,7 +102,7 @@ Optional:
 | --- | --- |
 | Marketplace | `Marketplace`, `Channel` |
 
-OxGord, Fuel Rider, and MotorUp America are compared with each other. Two titles from the same brand are not reported as duplicates.
+OxGord, Fuel Rider, MotorUp America, and Cabrillo are compared with each other. Two titles from the same brand are not reported as duplicates.
 
 Example:
 
