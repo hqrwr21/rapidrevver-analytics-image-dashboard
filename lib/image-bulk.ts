@@ -1,10 +1,23 @@
-export type ImageBrand = "OxGord" | "MotorUp" | "FuelRider";
+export type ImageBrand = "OxGord" | "MotorUp" | "FuelRider" | "Cabrillo";
 export type BulkAction = "delete" | "download" | "get_links";
+
+export const IMAGE_BRANDS: ImageBrand[] = ["OxGord", "MotorUp", "FuelRider", "Cabrillo"];
 
 export const IMAGE_BUCKETS: Record<ImageBrand, string> = {
   OxGord: "oxgord-media",
   MotorUp: "motorup-media",
   FuelRider: "fuelrider-media",
+  Cabrillo: "cabrillo-media",
+};
+
+export const IMAGE_BUCKET_LIST = IMAGE_BRANDS.map((brand) => IMAGE_BUCKETS[brand]);
+
+/** Album tag used when creating a branded folder. OxGord albums are often untagged. */
+export const IMAGE_ALBUM_TAGS: Record<ImageBrand, string> = {
+  OxGord: "OX",
+  MotorUp: "MUA",
+  FuelRider: "FR",
+  Cabrillo: "CAB",
 };
 
 export type CatalogImage = {
@@ -100,6 +113,7 @@ export function parseBrand(value: string): ImageBrand | null | "invalid" {
   if (compact === "fuelrider" || compact === "fr" || compact === "fuelridermedia") return "FuelRider";
   if (compact === "motorup" || compact === "mua" || compact === "motorupmedia") return "MotorUp";
   if (compact === "oxgord" || compact === "ox" || compact === "oxgordmedia") return "OxGord";
+  if (compact === "cabrillo" || compact === "cab" || compact === "cabrillomedia") return "Cabrillo";
   return "invalid";
 }
 
@@ -201,7 +215,17 @@ export function parseBulkCsv(text: string): { rows: ParsedBulkRow[]; error?: str
 export function brandForImage(album: string, bucket?: string): ImageBrand {
   if (bucket === IMAGE_BUCKETS.FuelRider || album.includes("[FR]")) return "FuelRider";
   if (bucket === IMAGE_BUCKETS.MotorUp || album.includes("[MUA]")) return "MotorUp";
+  if (bucket === IMAGE_BUCKETS.Cabrillo || album.includes("[CAB]")) return "Cabrillo";
   return "OxGord";
+}
+
+export function getBucketForAlbum(album: string): string {
+  return IMAGE_BUCKETS[brandForImage(album)];
+}
+
+export function albumFromImagePath(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash >= 0 ? path.slice(0, slash) : "Uncategorized";
 }
 
 export function indexCatalog(files: CatalogImage[]): IndexedImage[] {
@@ -268,6 +292,7 @@ export function templateCsv(): string {
     "44115S,FuelRider,delete,[FR] Hubcaps",
     "GI127,,get_links,",
     "IMP369,OxGord,download,",
+    "CAB100,Cabrillo,get_links,[CAB] Hubcaps",
   ].join("\n");
 }
 

@@ -50,7 +50,7 @@ describe("messy csv", () => {
     assert.equal(titles.rows[0].marketplace, "Amazon");
     assert.equal(titles.rows[0].title, "Black Rim Covers");
 
-    const bulk = parseBulkMatrix(parseCsvMatrix("Marketplace,Brand,Marketplace SKU,VPN,Fitment Specific/Universal\nAmazon,OxGord,OX-1,\nWalmart,MotorUp America,MU-1,WS17,Universal\n"));
+    const bulk = parseBulkMatrix(parseCsvMatrix("Marketplace,Brand,Marketplace SKU,VPN,Fitment Specific/Universal\nAmazon,OxGord,OX-1,\nWalmart,MotorUp America,MU-1,WS17,Universal\nAmazon,Cabrillo,CAB-1,WS17,Specific\n"));
     assert.equal(bulk.invalid, 1);
     assert.equal(bulk.rows[0].fitmentMode, "universal");
     assert.equal(bulk.rows[0].marketplace, "Walmart");

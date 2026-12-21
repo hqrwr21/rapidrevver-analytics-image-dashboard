@@ -25,6 +25,15 @@ import { Button, Card, Dropzone, EmptyState, LoadingState, PageHeader, Tabs } fr
 import ImageBulkActions from './components/image-bulk-actions';
 import { BrandMark } from './components/brand-mark';
 import TitleGeneratorPanel from './components/title-generator/TitleGeneratorPanel';
+import {
+  albumFromImagePath,
+  brandForImage,
+  getBucketForAlbum,
+  IMAGE_ALBUM_TAGS,
+  IMAGE_BRANDS,
+  IMAGE_BUCKETS,
+  type ImageBrand,
+} from '../lib/image-bulk';
 
 // ==========================================
 // RSC-SAFE DATA TRANSFER WRAPPERS
@@ -523,12 +532,19 @@ function DataIngestion() {
 // ==========================================
 // 6. MODULE: IMAGE VAULT 
 // ==========================================
-// Local helper to match backend routing
-const getBucketForAlbum = (albumName: string) => {
-  if (albumName.includes('[FR]')) return 'fuelrider-media';
-  if (albumName.includes('[MUA]')) return 'motorup-media';
-  return 'oxgord-media'; // Default
-};
+function brandBadgeClass(brand: string) {
+  if (brand === 'MotorUp') return 'bg-emerald-100 text-emerald-800';
+  if (brand === 'FuelRider') return 'bg-amber-100 text-amber-800';
+  if (brand === 'Cabrillo') return 'bg-violet-100 text-violet-800';
+  return 'bg-blue-100 text-blue-800';
+}
+
+function brandCountColor(brand: ImageBrand) {
+  if (brand === 'MotorUp') return 'text-emerald-600';
+  if (brand === 'FuelRider') return 'text-amber-600';
+  if (brand === 'Cabrillo') return 'text-violet-600';
+  return 'text-blue-600';
+}
 
 function ImageVault({ imagesWithDetails, setRefresh }: { imagesWithDetails: any[], setRefresh: any }) {
   const [uploading, setUploading] = useState(false);
@@ -993,6 +1009,7 @@ function ImageVault({ imagesWithDetails, setRefresh }: { imagesWithDetails: any[
                 <option value="FR">FR</option>
                 <option value="OX">OX</option>
                 <option value="MUA">MUA</option>
+                <option value={IMAGE_ALBUM_TAGS.Cabrillo}>{IMAGE_ALBUM_TAGS.Cabrillo}</option>
               </select>
               <div className="relative w-full sm:w-64">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
@@ -1007,6 +1024,7 @@ function ImageVault({ imagesWithDetails, setRefresh }: { imagesWithDetails: any[
                 <option value="FR">FR</option>
                 <option value="OX">OX</option>
                 <option value="MUA">MUA</option>
+                <option value={IMAGE_ALBUM_TAGS.Cabrillo}>{IMAGE_ALBUM_TAGS.Cabrillo}</option>
               </select>
               <input type="text" placeholder="New Album Name" value={newAlbumName} onChange={e => setNewAlbumName(e.target.value)} className="border border-slate-300 p-1.5 rounded-md text-sm bg-white flex-1 sm:w-36 outline-none focus:ring-2 focus:ring-blue-500 transition-all" />
               <Button onClick={handleCreateAlbum} disabled={isDeletingAlbum || !newAlbumCategory || !newAlbumName.trim()}><Plus className="w-4 h-4 mr-1"/> Create</Button>
@@ -1542,32 +1560,17 @@ function ImageReportsTab({ imagesWithDetails }: { imagesWithDetails: any[] }) {
   const [copied, setCopied] = useState(false);
 
   const parsedData = useMemo(() => {
-    let motorUpCount = 0;
-    let fuelRiderCount = 0;
-    let oxGordCount = 0;
+    const counts: Record<ImageBrand, number> = { OxGord: 0, MotorUp: 0, FuelRider: 0, Cabrillo: 0 };
 
     const items = imagesWithDetails.map(item => {
       const fileName = item.name || '';
       const sizeObj = (item as any).size || 0;
       const timestamp = item.date || null;
-      
-      let brand = 'OxGord';
-      if (fileName.includes('[MUA]')) brand = 'MotorUp';
-      else if (fileName.includes('[FR]')) brand = 'FuelRider';
+      const album = albumFromImagePath(fileName);
+      const brand = brandForImage(album === 'Uncategorized' ? fileName : album, item.bucket);
+      counts[brand] += 1;
 
-      if (brand === 'MotorUp') motorUpCount++;
-      else if (brand === 'FuelRider') fuelRiderCount++;
-      else oxGordCount++;
-
-      let album = 'Uncategorized';
-      if (fileName.includes('/')) {
-        album = fileName.substring(0, fileName.lastIndexOf('/'));
-      }
-
-      let bucket = 'oxgord-media';
-      if (brand === 'MotorUp') bucket = 'motorup-media';
-      if (brand === 'FuelRider') bucket = 'fuelrider-media';
-      
+      const bucket = item.bucket || IMAGE_BUCKETS[brand];
       const safeAlbum = album === 'Uncategorized' ? '' : encodeURIComponent(album) + '/';
       const safeName = fileName.includes('/') ? fileName.substring(fileName.lastIndexOf('/') + 1) : fileName;
       const url = `https://${bucket}.s3.us-west-004.backblazeb2.com/images/${safeAlbum}${encodeURIComponent(safeName)}`;
@@ -1578,7 +1581,7 @@ function ImageReportsTab({ imagesWithDetails }: { imagesWithDetails: any[] }) {
       return { fileName, brand, album, sizeMB, rawSize: sizeObj, dateStr, url };
     });
 
-    return { items, motorUpCount, fuelRiderCount, oxGordCount };
+    return { items, counts };
   }, [imagesWithDetails]);
 
   const filteredItems = useMemo(() => {
@@ -1611,11 +1614,11 @@ function ImageReportsTab({ imagesWithDetails }: { imagesWithDetails: any[] }) {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <Card className="p-4 bg-white"><p className="text-xs text-slate-500 font-medium">Total Library Assets</p><p className="text-2xl font-bold mt-1">{parsedData.items.length.toLocaleString()}</p></Card>
-        <Card className="p-4 bg-white"><p className="text-xs text-slate-500 font-medium">OxGord Media</p><p className="text-2xl font-bold mt-1 text-blue-600">{parsedData.oxGordCount.toLocaleString()}</p></Card>
-        <Card className="p-4 bg-white"><p className="text-xs text-slate-500 font-medium">MotorUp Media</p><p className="text-2xl font-bold mt-1 text-emerald-600">{parsedData.motorUpCount.toLocaleString()}</p></Card>
-        <Card className="p-4 bg-white"><p className="text-xs text-slate-500 font-medium">FuelRider Media</p><p className="text-2xl font-bold mt-1 text-amber-600">{parsedData.fuelRiderCount.toLocaleString()}</p></Card>
+        {IMAGE_BRANDS.map((brand) => (
+          <Card key={brand} className="p-4 bg-white"><p className="text-xs text-slate-500 font-medium">{brand} Media</p><p className={`text-2xl font-bold mt-1 ${brandCountColor(brand)}`}>{parsedData.counts[brand].toLocaleString()}</p></Card>
+        ))}
       </div>
 
       <Card className="p-6 space-y-4">
@@ -1643,9 +1646,9 @@ function ImageReportsTab({ imagesWithDetails }: { imagesWithDetails: any[] }) {
             <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Filter by Brand Category</label>
             <select value={brandFilter} onChange={e => setBrandFilter(e.target.value)} className="w-full border border-slate-300 p-2 rounded text-xs bg-white focus:ring-2 focus:ring-blue-500 outline-none">
               <option value="All">All Brands</option>
-              <option value="OxGord">OxGord</option>
-              <option value="MotorUp">MotorUp</option>
-              <option value="FuelRider">FuelRider</option>
+              {IMAGE_BRANDS.map((brand) => (
+                <option key={brand} value={brand}>{brand}</option>
+              ))}
             </select>
           </div>
           <div>
@@ -1670,7 +1673,7 @@ function ImageReportsTab({ imagesWithDetails }: { imagesWithDetails: any[] }) {
               {filteredItems.slice(0, 500).map((row, i) => (
                 <tr key={i} className="hover:bg-slate-50 transition-colors">
                   <td className="p-3 font-medium text-slate-900 truncate max-w-[250px]" title={row.fileName}>{row.fileName}</td>
-                  <td className="p-3"><span className={`px-2 py-1 rounded-full text-[10px] font-bold ${row.brand === 'MotorUp' ? 'bg-emerald-100 text-emerald-800' : row.brand === 'FuelRider' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>{row.brand}</span></td>
+                  <td className="p-3"><span className={`px-2 py-1 rounded-full text-[10px] font-bold ${brandBadgeClass(row.brand)}`}>{row.brand}</span></td>
                   <td className="p-3 text-slate-600 truncate max-w-[200px]">{row.album}</td>
                   <td className="p-3 text-slate-500">{row.sizeMB}</td>
                   <td className="p-3 text-slate-500">{row.dateStr}</td>
@@ -1702,19 +1705,11 @@ function ImagePartNumberTab({ imagesWithDetails }: { imagesWithDetails: any[] })
       if (!fileName) return;
       
       // 1. Extract Brand and Bucket
-      let brand = 'OxGord';
-      if (fileName.includes('[MUA]')) brand = 'MotorUp';
-      else if (fileName.includes('[FR]')) brand = 'FuelRider';
-      
-      let bucket = 'oxgord-media';
-      if (brand === 'MotorUp') bucket = 'motorup-media';
-      if (brand === 'FuelRider') bucket = 'fuelrider-media';
+      const album = albumFromImagePath(fileName);
+      const brand = brandForImage(album === 'Uncategorized' ? fileName : album, item.bucket);
+      const bucket = item.bucket || IMAGE_BUCKETS[brand];
 
       // 2. Extract Album & URLs
-      let album = 'Uncategorized';
-      if (fileName.includes('/')) {
-        album = fileName.substring(0, fileName.lastIndexOf('/'));
-      }
       const safeAlbum = album === 'Uncategorized' ? '' : encodeURIComponent(album) + '/';
       const safeName = fileName.includes('/') ? fileName.substring(fileName.lastIndexOf('/') + 1) : fileName;
       
@@ -1806,7 +1801,7 @@ function ImagePartNumberTab({ imagesWithDetails }: { imagesWithDetails: any[] })
                         <div key={uniqueKey} className="border border-slate-200 rounded-lg bg-white overflow-hidden flex flex-col shadow-sm group">
                           <div className="h-32 bg-slate-100 flex items-center justify-center p-2 relative">
                             <img src={img.url1} alt={img.fileName} className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300" loading="lazy" />
-                            <span className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-bold shadow-sm ${img.brand === 'MotorUp' ? 'bg-emerald-100 text-emerald-800' : img.brand === 'FuelRider' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>
+                            <span className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-bold shadow-sm ${brandBadgeClass(img.brand)}`}>
                               {img.brand}
                             </span>
                           </div>
@@ -1855,16 +1850,9 @@ function ImageComparisonTab({ imagesWithDetails, setRefresh }: { imagesWithDetai
       const size = (item as any).size || (item as any).contentLength || 0;
       const fileName = fullPath.includes('/') ? fullPath.substring(fullPath.lastIndexOf('/') + 1) : fullPath;
       
-      let album = 'Uncategorized';
-      if (fullPath.includes('/')) album = fullPath.substring(0, fullPath.lastIndexOf('/'));
-      
-      let brand = 'OxGord';
-      if (fileName.includes('[MUA]')) brand = 'MotorUp';
-      else if (fileName.includes('[FR]')) brand = 'FuelRider';
-      
-      let bucket = 'oxgord-media';
-      if (brand === 'MotorUp') bucket = 'motorup-media';
-      if (brand === 'FuelRider') bucket = 'fuelrider-media';
+      const album = albumFromImagePath(fullPath);
+      const brand = brandForImage(album === 'Uncategorized' ? fullPath : album, item.bucket);
+      const bucket = item.bucket || IMAGE_BUCKETS[brand];
 
       const safeAlbum = album === 'Uncategorized' ? '' : encodeURIComponent(album) + '/';
       const url = `https://${bucket}.s3.us-west-004.backblazeb2.com/images/${safeAlbum}${encodeURIComponent(fileName)}`;
@@ -1960,7 +1948,7 @@ function ImageComparisonTab({ imagesWithDetails, setRefresh }: { imagesWithDetai
                       </div>
                       <div className="p-3 border-t border-slate-100 space-y-2 flex-1 flex flex-col justify-between">
                         <div>
-                          <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold mb-1 ${img.brand === 'MotorUp' ? 'bg-emerald-100 text-emerald-800' : img.brand === 'FuelRider' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>
+                          <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold mb-1 ${brandBadgeClass(img.brand)}`}>
                             {img.album}
                           </span>
                           <p className="text-[10px] font-medium text-slate-700 truncate" title={img.fileName}>{img.fileName}</p>
@@ -2014,7 +2002,7 @@ function ImageWorkspace() {
             className="w-full border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 sm:w-auto"
             onClick={async () => {
               const res = await unlockBackblazeCors();
-              alert(res.success ? "✅ CORS unlocked for all buckets!" : "❌ Error: " + res.error);
+              alert(res.success ? (res.skipped?.length ? `CORS unlocked. Skipped missing buckets: ${res.skipped.join(", ")}` : "✅ CORS unlocked for all buckets!") : "❌ Error: " + res.error);
             }}
           >
             <Unlock className="mr-2 h-4 w-4" /> Unlock Bucket Security

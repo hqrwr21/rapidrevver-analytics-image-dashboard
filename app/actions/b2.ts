@@ -6,6 +6,7 @@ import {
   PutBucketCorsCommand, CopyObjectCommand
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { getBucketForAlbum, IMAGE_BUCKET_LIST } from "../../lib/image-bulk";
 
 // Connection for CSV Data (rapid-revver)
 const s3Data = new S3Client({
@@ -18,7 +19,7 @@ const s3Data = new S3Client({
   forcePathStyle: true,
 });
 
-// Connection for Images (Master Key to access OX, FR, MUA)
+// Connection for Images (Master Key to access OX, FR, MUA, CAB)
 const s3Images = new S3Client({
   endpoint: process.env.B2_IMAGE_ENDPOINT,
   region: process.env.B2_REGION || "us-west-004",
@@ -28,13 +29,6 @@ const s3Images = new S3Client({
   },
   forcePathStyle: true,
 });
-
-// 🚀 SMART ROUTER: Detects exact bucket based on Album name
-function getBucketForAlbum(album: string) {
-  if (album.includes('[FR]')) return 'fuelrider-media';
-  if (album.includes('[MUA]')) return 'motorup-media';
-  return 'oxgord-media'; // Default for OX or Uncategorized
-}
 
 function getS3Target(folder: string, explicitBucket?: string) {
   if (folder.startsWith("images/")) {
@@ -49,10 +43,20 @@ export async function unlockBackblazeCors() {
   const corsConfig = { CORSConfiguration: { CORSRules: [{ AllowedOrigins: ["*"], AllowedMethods: ["GET", "PUT", "POST", "DELETE", "HEAD"], AllowedHeaders: ["*"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 3000 }] } };
   try {
     await s3Data.send(new PutBucketCorsCommand({ Bucket: process.env.B2_DATA_BUCKET || 'rapid-revver', ...corsConfig }));
-    await s3Images.send(new PutBucketCorsCommand({ Bucket: 'oxgord-media', ...corsConfig }));
-    await s3Images.send(new PutBucketCorsCommand({ Bucket: 'fuelrider-media', ...corsConfig }));
-    await s3Images.send(new PutBucketCorsCommand({ Bucket: 'motorup-media', ...corsConfig }));
-    return { success: true };
+    const skipped: string[] = [];
+    for (const bucket of IMAGE_BUCKET_LIST) {
+      try {
+        await s3Images.send(new PutBucketCorsCommand({ Bucket: bucket, ...corsConfig }));
+      } catch (error) {
+        // A brand bucket that has not been created yet should not block the others.
+        console.error("CORS setup skipped for", bucket, error);
+        skipped.push(bucket);
+      }
+    }
+    if (skipped.length === IMAGE_BUCKET_LIST.length) {
+      return { success: false, error: `Could not update CORS for ${skipped.join(", ")}` };
+    }
+    return { success: true, skipped };
   } catch (error: any) { return { success: false, error: error.message }; }
 }
 
@@ -103,10 +107,9 @@ export async function listFiles(folder: string): Promise<string[]> {
 export async function listFilesWithDetails(folder: string): Promise<{name: string, date: number, bucket?: string}[]> {
   if (folder === 'images/') {
     // 🚀 NEW: Search ALL image buckets simultaneously so the dashboard shows everything
-    const buckets = ['oxgord-media', 'fuelrider-media', 'motorup-media'];
     const allFiles: {name: string, date: number, bucket: string}[] = [];
 
-    for (const b of buckets) {
+    for (const b of IMAGE_BUCKET_LIST) {
       try {
         let isTruncated = true, continuationToken: string | undefined = undefined;
         while (isTruncated) {
@@ -135,8 +138,8 @@ export async function listFilesWithDetails(folder: string): Promise<{name: strin
   } catch (error) { return []; }
 }
 
-export async function deleteFileFromB2(fileName: string, folder: string) {
-  const { client, bucket } = getS3Target(folder);
+export async function deleteFileFromB2(fileName: string, folder: string, explicitBucket?: string) {
+  const { client, bucket } = getS3Target(folder, explicitBucket);
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `${folder}${fileName}` }));
   return true;
 }

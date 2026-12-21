@@ -188,7 +188,7 @@ export default function ImageBulkActions({
         if (row.action === "delete") {
           try {
             const folder = match.album === "Uncategorized" ? "images/" : `images/${match.album}/`;
-            await deleteFileFromB2(match.fileName, folder);
+            await deleteFileFromB2(match.fileName, folder, match.bucket);
             report.push({ ...base, result: "success", reason: "Deleted" });
           } catch (error) {
             report.push({ ...base, result: "failure", reason: error instanceof Error ? error.message : "Delete failed" });
