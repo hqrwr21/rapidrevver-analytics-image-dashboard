@@ -398,12 +398,12 @@ function VideoLibrary({
                   />
                 </div>
               </div>
-              <div className="flex w-full items-center space-x-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 sm:w-auto">
+              <div className="grid w-full grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 sm:flex sm:w-auto sm:items-center">
                 <select
                   aria-label="New album brand tag"
                   value={newAlbumCategory}
                   onChange={(event) => setNewAlbumCategory(event.target.value)}
-                  className="w-28 rounded-md border border-slate-300 bg-white p-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-slate-300 bg-white p-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 sm:w-28"
                 >
                   <option value="" disabled>Brand...</option>
                   <option value="None">OxGord</option>
@@ -416,9 +416,9 @@ function VideoLibrary({
                   placeholder="New Album Name"
                   value={newAlbumName}
                   onChange={(event) => setNewAlbumName(event.target.value)}
-                  className="flex-1 rounded-md border border-slate-300 bg-white p-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 sm:w-36"
+                  className="w-full rounded-md border border-slate-300 bg-white p-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 sm:w-36"
                 />
-                <Button onClick={handleCreateAlbum} disabled={!newAlbumCategory || !newAlbumName.trim()}>
+                <Button className="w-full sm:w-auto" onClick={handleCreateAlbum} disabled={!newAlbumCategory || !newAlbumName.trim()}>
                   <Plus className="mr-1 h-4 w-4" /> Create
                 </Button>
               </div>
@@ -912,7 +912,7 @@ export default function VideoHub() {
         {loading ? <LoadingState label="Grouping videos by part number..." /> : <VideoPartNumberTab videos={videos} />}
       </div>
       <div className={activeTab === "bulk" ? "block" : "hidden"}>
-        <ImageBulkActions imagesWithDetails={catalogImages} mediaKind="video" onChanged={reloadVideos} />
+        <ImageBulkActions imagesWithDetails={catalogImages} mediaKind="video" libraryReady={!loading} onChanged={reloadVideos} />
       </div>
     </div>
   );

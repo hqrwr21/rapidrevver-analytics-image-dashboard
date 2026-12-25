@@ -135,10 +135,12 @@ export default function ImageBulkActions({
   imagesWithDetails,
   onChanged,
   mediaKind = "image",
+  libraryReady,
 }: {
   imagesWithDetails: CatalogImage[];
   onChanged: () => void;
   mediaKind?: MediaKind;
+  libraryReady?: boolean;
 }) {
   const media = useMemo(() => mediaConfig(mediaKind), [mediaKind]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -277,10 +279,10 @@ export default function ImageBulkActions({
           <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={onFile} />
           {fileLabel ? <span className="truncate text-sm text-slate-500">{fileLabel}</span> : null}
         </div>
-        {catalog.length === 0 ? (
-          <p className="text-sm text-amber-700">The {media.noun.slice(0, -1)} library has not loaded yet. Wait for it, then upload the CSV again so matches can be found.</p>
-        ) : (
+        {(libraryReady ?? catalog.length > 0) ? (
           <p className="text-sm text-slate-500">{catalog.length.toLocaleString()} {media.noun} indexed across the brand buckets.</p>
+        ) : (
+          <p className="text-sm text-amber-700">The {media.noun.slice(0, -1)} library has not loaded yet. Wait for it, then upload the CSV again so matches can be found.</p>
         )}
         {parseError ? <p className="text-sm font-medium text-red-700" role="alert">{parseError}</p> : null}
       </Card>
