@@ -10,7 +10,7 @@ import {
   FileText, AlertCircle, BarChart3, FileSpreadsheet,
   CheckCircle2, Download, ChevronDown, ChevronUp, FileCode, Edit3, ZoomIn, Link,
   Folder, ArrowLeft, Trash2, Plus, Image as ImageIcon, X, Unlock, Check,
-  List, ShoppingCart, Store, ShoppingBag, Eye, Copy, Menu, LogOut, Type
+  List, ShoppingCart, Store, ShoppingBag, Eye, Copy, Menu, LogOut, Type, Video
 } from 'lucide-react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -23,6 +23,7 @@ import {
 } from './actions/b2';
 import { Button, Card, Dropzone, EmptyState, LoadingState, PageHeader, Tabs } from './components/ui';
 import ImageBulkActions from './components/image-bulk-actions';
+import VideoHub from './components/video-hub';
 import { BrandMark } from './components/brand-mark';
 import TitleGeneratorPanel from './components/title-generator/TitleGeneratorPanel';
 import {
@@ -4411,6 +4412,7 @@ export default function Page() {
       items: [
         { id: 'ingestion', label: 'Data Ingestion', icon: Database },
         { id: 'images', label: 'Image Vault', icon: UploadCloud },
+        { id: 'videos', label: 'Video Hub', icon: Video },
       ]
     },
     {
@@ -4571,6 +4573,7 @@ export default function Page() {
             
             {/* 🚀 Consolidated Image Workspace with tabs */}
             {activeModule === 'images' && <ImageWorkspace />}
+            {activeModule === 'videos' && <VideoHub />}
 
             {activeModule === 'masterlist' && <MasterlistWorkspace />}
             {activeModule === 'catalog' && <MasterCatalog />}

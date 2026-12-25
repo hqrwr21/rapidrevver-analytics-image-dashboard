@@ -18,7 +18,29 @@ import {
   type BulkPreviewRow,
   type CatalogImage,
 } from "../../lib/image-bulk";
+import { indexVideoCatalog, videoDualLinks, videoFolder } from "../../lib/video-bulk";
 import { Button, Card } from "./ui";
+
+type MediaKind = "image" | "video";
+
+function mediaConfig(kind: MediaKind) {
+  if (kind === "video") {
+    return {
+      noun: "videos",
+      fileBase: "video-bulk",
+      index: indexVideoCatalog,
+      links: videoDualLinks,
+      folderFor: (album: string) => videoFolder(album),
+    };
+  }
+  return {
+    noun: "images",
+    fileBase: "image-bulk",
+    index: indexCatalog,
+    links: dualLinks,
+    folderFor: (album: string) => (album === "Uncategorized" ? "images/" : `images/${album}/`),
+  };
+}
 
 type EditableRow = BulkPreviewRow & {
   included: boolean;
@@ -79,7 +101,7 @@ function resultsCsv(lines: ResultLine[]): string {
   return [header, ...body].join("\r\n");
 }
 
-function linkSheetFromRows(source: EditableRow[]): string | null {
+function linkSheetFromRows(source: EditableRow[], linksFor: typeof dualLinks): string | null {
   const requested = source.filter((row) => row.action === "get_links");
   if (requested.length === 0) return null;
   const exportRows: LinkExportRow[] = requested.map((row) => ({
@@ -89,33 +111,38 @@ function linkSheetFromRows(source: EditableRow[]): string | null {
     files: selectedMatches(row).map((match) => ({
       fileName: match.fileName,
       album: match.album,
-      url: dualLinks(match).link1,
+      url: linksFor(match).link1,
     })),
   }));
   return linksExportCsv(exportRows);
 }
 
-function downloadResults(lines: ResultLine[], linkSheet: string | null) {
+function downloadResults(lines: ResultLine[], linkSheet: string | null, fileBase: string) {
   const other = lines.filter((line) => line.action !== "get_links");
   if (other.length === 0 && linkSheet) {
-    downloadText("image-bulk-results.csv", linkSheet);
+    downloadText(`${fileBase}-results.csv`, linkSheet);
     return;
   }
   const status = `\uFEFF${resultsCsv(other.length > 0 ? other : lines)}`;
   if (!linkSheet || other.length === 0) {
-    downloadText("image-bulk-results.csv", status);
+    downloadText(`${fileBase}-results.csv`, status);
     return;
   }
-  downloadText("image-bulk-results.csv", `${status}\r\n\r\n${linkSheet.replace(/^\uFEFF/, "")}`);
+  downloadText(`${fileBase}-results.csv`, `${status}\r\n\r\n${linkSheet.replace(/^\uFEFF/, "")}`);
 }
 
 export default function ImageBulkActions({
   imagesWithDetails,
   onChanged,
+  mediaKind = "image",
+  libraryReady,
 }: {
   imagesWithDetails: CatalogImage[];
   onChanged: () => void;
+  mediaKind?: MediaKind;
+  libraryReady?: boolean;
 }) {
+  const media = useMemo(() => mediaConfig(mediaKind), [mediaKind]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileLabel, setFileLabel] = useState("");
   const [parseError, setParseError] = useState("");
@@ -127,7 +154,7 @@ export default function ImageBulkActions({
   const [links, setLinks] = useState<{ name: string; album: string; link1: string; link2: string }[] | null>(null);
   const [linkSheet, setLinkSheet] = useState<string | null>(null);
 
-  const catalog = useMemo(() => indexCatalog(imagesWithDetails || []), [imagesWithDetails]);
+  const catalog = useMemo(() => media.index(imagesWithDetails || []), [imagesWithDetails, media]);
 
   const chosen = useMemo(() => rows.flatMap((row) => selectedMatches(row).map((match) => ({ row, match }))), [rows]);
   const deleteCount = chosen.filter((item) => item.row.action === "delete").length;
@@ -187,7 +214,7 @@ export default function ImageBulkActions({
         }
         if (row.action === "delete") {
           try {
-            const folder = match.album === "Uncategorized" ? "images/" : `images/${match.album}/`;
+            const folder = media.folderFor(match.album);
             await deleteFileFromB2(match.fileName, folder, match.bucket);
             report.push({ ...base, result: "success", reason: "Deleted" });
           } catch (error) {
@@ -195,7 +222,7 @@ export default function ImageBulkActions({
           }
         } else if (row.action === "download") {
           try {
-            const folder = match.album === "Uncategorized" ? "images/" : `images/${match.album}/`;
+            const folder = media.folderFor(match.album);
             const url = `/api/b2?bucket=${encodeURIComponent(match.bucket)}&folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(match.fileName)}`;
             const response = await fetch(url);
             if (!response.ok) throw new Error(`Download failed (${response.status})`);
@@ -206,7 +233,7 @@ export default function ImageBulkActions({
             report.push({ ...base, result: "failure", reason: error instanceof Error ? error.message : "Download failed" });
           }
         } else {
-          const pair = dualLinks(match);
+          const pair = media.links(match);
           linkRows.push({ name: match.fileName, album: match.album, ...pair });
           report.push({ ...base, result: "success", reason: "Links generated" });
         }
@@ -218,13 +245,13 @@ export default function ImageBulkActions({
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "image-bulk-download.zip";
+      link.download = `${media.fileBase}-download.zip`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
     }
-    const sheet = linkSheetFromRows(rows);
+    const sheet = linkSheetFromRows(rows, media.links);
     setLinkSheet(sheet);
     if (linkRows.length > 0 || sheet) setLinks(linkRows);
     if (report.some((line) => line.action === "delete" && line.result === "success")) onChanged();
@@ -239,11 +266,11 @@ export default function ImageBulkActions({
         <div>
           <h3 className="text-base font-semibold text-slate-800">Bulk actions</h3>
           <p className="mt-1 text-sm leading-6 text-slate-500">
-            Upload a CSV of part numbers to delete duplicates, download matches, or copy links. A blank album applies the row to every album. The library is listed once, then matched in memory.
+            Upload a CSV of part numbers to delete duplicates, download matches, or copy links. A blank album applies the row to every album. The {media.noun} library is listed once, then matched in memory.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button variant="outline" onClick={() => downloadText("image-bulk-template.csv", templateCsv())}>
+          <Button variant="outline" onClick={() => downloadText(`${media.fileBase}-template.csv`, templateCsv())}>
             <Download className="mr-2 h-4 w-4" /> Download template
           </Button>
           <Button onClick={() => fileRef.current?.click()}>
@@ -252,10 +279,10 @@ export default function ImageBulkActions({
           <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={onFile} />
           {fileLabel ? <span className="truncate text-sm text-slate-500">{fileLabel}</span> : null}
         </div>
-        {catalog.length === 0 ? (
-          <p className="text-sm text-amber-700">The image library has not loaded yet. Wait for it, then upload the CSV again so matches can be found.</p>
+        {(libraryReady ?? catalog.length > 0) ? (
+          <p className="text-sm text-slate-500">{catalog.length.toLocaleString()} {media.noun} indexed across the brand buckets.</p>
         ) : (
-          <p className="text-sm text-slate-500">{catalog.length.toLocaleString()} images indexed across the brand buckets.</p>
+          <p className="text-sm text-amber-700">The {media.noun.slice(0, -1)} library has not loaded yet. Wait for it, then upload the CSV again so matches can be found.</p>
         )}
         {parseError ? <p className="text-sm font-medium text-red-700" role="alert">{parseError}</p> : null}
       </Card>
@@ -389,7 +416,7 @@ export default function ImageBulkActions({
                 {results.filter((line) => line.result === "success").length} succeeded, {results.filter((line) => line.result === "failure").length} failed, {results.filter((line) => line.result === "skipped").length} skipped.
               </p>
             </div>
-            <Button variant="outline" onClick={() => downloadResults(results, linkSheet)}>
+            <Button variant="outline" onClick={() => downloadResults(results, linkSheet, media.fileBase)}>
               <FileSpreadsheet className="mr-2 h-4 w-4" /> Download results CSV
             </Button>
           </div>
@@ -467,7 +494,7 @@ export default function ImageBulkActions({
             </div>
             <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 p-4">
               <Button variant="outline" onClick={() => setLinks(null)}>Close</Button>
-              <Button variant="outline" onClick={() => { if (linkSheet) downloadText("image-bulk-links.csv", linkSheet); }}>
+              <Button variant="outline" onClick={() => { if (linkSheet) downloadText(`${media.fileBase}-links.csv`, linkSheet); }}>
                 Export links CSV
               </Button>
             </div>
