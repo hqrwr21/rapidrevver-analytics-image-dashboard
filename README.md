@@ -49,6 +49,17 @@ Optional overrides, only if a value should differ from those:
 
 Objects are written only under `title-data/products/`, `title-data/fitment/`, `title-data/vehicles/`, `title-data/presets/`, `title-data/titles/`, and `title-data/backups/`. The store refuses to read, list, write, copy, or delete any key outside that prefix. Because the bucket is public, the app never builds or shows an object URL; every read uses the key on the server. If `DATA_B2_BUCKET` is missing, the tab still opens and shows “Data bucket not configured”; generation works on files kept in the browser session. The files and columns to upload are listed in `docs/title-generator-data.md`.
 
+## Video Hub storage
+
+Product videos use the same four brand buckets and `B2_IMAGE_*` credentials as images. No new buckets or Vercel environment variables are required:
+
+- `OxGord` → `oxgord-media`
+- `FuelRider` → `fuelrider-media`
+- `MotorUp` → `motorup-media`
+- `Cabrillo` → `cabrillo-media`
+
+Videos are stored only under `videos/<Album>/<filename>` (`.mp4`, `.mov`, `.webm`). Image objects stay under `images/<Album>/`. The browser uploads videos with a presigned PUT so large files never pass through the Vercel payload limit. A missing brand bucket is skipped so the other buckets still list.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

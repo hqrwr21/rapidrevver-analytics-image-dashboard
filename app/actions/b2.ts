@@ -7,6 +7,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getBucketForAlbum, IMAGE_BUCKET_LIST } from "../../lib/image-bulk";
+import { isAllowedVideoFile, videoContentType } from "../../lib/video-files";
 
 // Connection for CSV Data (rapid-revver)
 const s3Data = new S3Client({
@@ -30,13 +31,50 @@ const s3Images = new S3Client({
   forcePathStyle: true,
 });
 
+function isBrandMediaFolder(folder: string) {
+  return folder.startsWith("images/") || folder.startsWith("videos/");
+}
+
+function albumFromMediaFolder(folder: string) {
+  const prefix = folder.startsWith("videos/") ? "videos/" : "images/";
+  return folder.slice(prefix.length).replace(/\/+$/, "");
+}
+
 function getS3Target(folder: string, explicitBucket?: string) {
-  if (folder.startsWith("images/")) {
-    const albumName = folder.replace('images/', '').replace('/', '');
+  if (isBrandMediaFolder(folder)) {
+    const albumName = albumFromMediaFolder(folder);
     const bucket = explicitBucket || getBucketForAlbum(albumName);
     return { client: s3Images, bucket };
   }
   return { client: s3Data, bucket: process.env.B2_DATA_BUCKET || 'rapid-revver' };
+}
+
+async function listBrandMedia(prefix: "images/" | "videos/") {
+  const allFiles: {name: string, date: number, bucket: string}[] = [];
+
+  for (const b of IMAGE_BUCKET_LIST) {
+    try {
+      let isTruncated = true, continuationToken: string | undefined = undefined;
+      while (isTruncated) {
+        const response: any = await s3Images.send(new ListObjectsV2Command({ Bucket: b, Prefix: prefix, ContinuationToken: continuationToken }));
+        if (response.Contents) {
+          allFiles.push(...response.Contents.map((obj: any) => ({ name: obj.Key?.replace(prefix, ""), date: obj.LastModified ? new Date(obj.LastModified).getTime() : 0, bucket: b })).filter((obj: any) => {
+            if (!obj.name || String(obj.name).endsWith("/")) return false;
+            if (prefix === "videos/") {
+              const fileName = String(obj.name).includes("/") ? String(obj.name).slice(String(obj.name).lastIndexOf("/") + 1) : String(obj.name);
+              return isAllowedVideoFile(fileName);
+            }
+            return true;
+          }));
+        }
+        isTruncated = response.IsTruncated ?? false; continuationToken = response.NextContinuationToken;
+      }
+    } catch (e) {
+      // A missing or empty brand bucket should never hide videos or images in the others.
+      console.error("Error listing", b, e);
+    }
+  }
+  return allFiles;
 }
 
 export async function unlockBackblazeCors() {
@@ -105,23 +143,9 @@ export async function listFiles(folder: string): Promise<string[]> {
 }
 
 export async function listFilesWithDetails(folder: string): Promise<{name: string, date: number, bucket?: string}[]> {
-  if (folder === 'images/') {
-    // 🚀 NEW: Search ALL image buckets simultaneously so the dashboard shows everything
-    const allFiles: {name: string, date: number, bucket: string}[] = [];
-
-    for (const b of IMAGE_BUCKET_LIST) {
-      try {
-        let isTruncated = true, continuationToken: string | undefined = undefined;
-        while (isTruncated) {
-          const response: any = await s3Images.send(new ListObjectsV2Command({ Bucket: b, Prefix: 'images/', ContinuationToken: continuationToken }));
-          if (response.Contents) {
-            allFiles.push(...response.Contents.map((obj: any) => ({ name: obj.Key?.replace('images/', ''), date: obj.LastModified ? new Date(obj.LastModified).getTime() : 0, bucket: b })).filter((obj: any) => Boolean(obj.name)));
-          }
-          isTruncated = response.IsTruncated ?? false; continuationToken = response.NextContinuationToken;
-        }
-      } catch (e) { console.error("Error listing", b); }
-    }
-    return allFiles;
+  if (folder === 'images/' || folder === 'videos/') {
+    // Search ALL brand buckets simultaneously so one missing bucket never hides the others.
+    return listBrandMedia(folder);
   }
 
   // Standard CSV data lookup
@@ -147,15 +171,23 @@ export async function deleteFileFromB2(fileName: string, folder: string, explici
 export async function getPresignedUploadUrl(fileName: string, folderPrefix: string, contentType: string) {
   let bucketName = process.env.B2_DATA_BUCKET || 'rapid-revver';
   let targetClient = s3Data;
+  let signedType = contentType;
 
   // Route directly to the appropriate brand bucket based on the folder string
-  if (folderPrefix.startsWith('images/')) {
-    const albumName = folderPrefix.replace('images/', '').replace('/', '');
+  if (isBrandMediaFolder(folderPrefix)) {
+    const albumName = albumFromMediaFolder(folderPrefix);
     bucketName = getBucketForAlbum(albumName);
     targetClient = s3Images;
   }
 
-  const command = new PutObjectCommand({ Bucket: bucketName, Key: `${folderPrefix}${fileName}`, ContentType: contentType });
+  if (folderPrefix.startsWith("videos/")) {
+    if (!isAllowedVideoFile(fileName)) {
+      throw new Error("Only .mp4, .mov, and .webm videos can be uploaded.");
+    }
+    signedType = videoContentType(fileName, contentType);
+  }
+
+  const command = new PutObjectCommand({ Bucket: bucketName, Key: `${folderPrefix}${fileName}`, ContentType: signedType });
   return getSignedUrl(targetClient, command, { expiresIn: 3600 });
 }
 
