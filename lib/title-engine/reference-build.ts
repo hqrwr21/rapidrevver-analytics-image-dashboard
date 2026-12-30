@@ -1,5 +1,6 @@
 import type { GenerateInput, PresetItem, VehicleRow } from "./types";
 import { normalizePartType } from "../title-data/parse.ts";
+import { enrichAttributes } from "./derive-attributes.ts";
 
 /** Highlights are one subtitle line. The original rejects " | ". */
 export const HIGHLIGHT_SEPARATOR = ", ";
@@ -667,15 +668,15 @@ export function inputToReference(input: GenerateInput): { row: RefRow; recipe: R
   }
   const aces = acesFor(input.vehicles);
   const fit = input.fitment.length ? { d: { veh: [...groups.values()], aces, label: input.product.category } } : null;
-  const data: Record<string, string> = { ...input.product.attributes };
+  const data: Record<string, string> = { ...enrichAttributes(input.product) };
   const category = listingCategory(input.product.category, input.product.attributes);
   if (category) data["sys:cat"] = category;
   for (const item of input.preset.items) {
-    const value = attributeValue(input.product.attributes, item.source);
+    const value = attributeValue(data, item.source);
     if (value && !data[item.source]) data[item.source] = value;
   }
-  const radial = attributeValue(input.product.attributes, "sys:radial");
-  const diameter = attributeValue(input.product.attributes, "v:Wheel Diameter (in)");
+  const radial = attributeValue(data, "sys:radial");
+  const diameter = attributeValue(data, "v:Wheel Diameter (in)");
   if (/^\d+$/.test(radial)) data["sys:radial"] = `R${radial}`;
   else if (radial) data["sys:radial"] = radial;
   else if (/^\d+(?:\.\d+)?$/.test(diameter)) data["sys:radial"] = `R${diameter}`;

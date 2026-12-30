@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs, canonicalBrand } from "./duplicates.ts";
-import { checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
+import { attributeColumns, checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
 import type { GenerateInput } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
 import { columnMatchesAliases, readAttribute } from "./reference-build.ts";
+import { derivePack, deriveWheelSize, enrichAttributes } from "./derive-attributes.ts";
 
 const REFERENCE = 'OxGord 17" Snap-On Black Rim Covers for 2025-2026 Nissan Frontier SV 4-Pack';
 
@@ -164,6 +165,28 @@ describe("T / TH / O and missing data", () => {
     assert.equal(grille.items.some((item) => item.source === "v:Material"), true);
     assert.equal(grille.items.some((item) => item.source === "v:Quantity (Set Of)"), true);
     assert.equal(grille.items.some((item) => item.source === "v:Mounting / Installation Type"), true);
+  });
+
+  it("derives wheel size and pack from description text when the columns are empty", () => {
+    const trim = {
+      category: "Trim Rings",
+      attributes: {
+        Title: "Coast to Coast Wheel Trim Ring 13 Inch Dia Chrome ABS Set Of 4",
+        Description: "13 Inch Dia Chrome ABS Set Of 4",
+        "Extended Description": "13 Inch Diameter 1-3/4 Inch Depth Chrome Plated ABS Plastic Set Of 4",
+      },
+    };
+    assert.equal(readAttribute(enrichAttributes(trim), "v:Wheel Diameter (in)"), "13");
+    assert.equal(readAttribute(enrichAttributes(trim), "v:Quantity (Set Of)"), "4");
+    assert.equal(deriveWheelSize("Center Caps", { Description: "OEM, 2-1/4 Inch Diameter, 0.625 Inch Height" }), "");
+    assert.equal(deriveWheelSize("Center Caps", { Description: "For 16 Inch Wheels" }), "16");
+    assert.equal(deriveWheelSize("Trim Rings", { Description: "Fits 19-1/2 Inch Wheels" }), "19.5");
+    assert.equal(deriveWheelSize("Door Handle Covers", { Description: "16 Inch Door Handle" }), "");
+    assert.equal(derivePack("Center Caps", { Title: "Chrome Aluminum Set Of 4", Description: "Set Of 2" }), "");
+    assert.equal(derivePack("Center Caps", { Title: "Chrome Plated Aluminum Set Of 4", Description: "Set Of 4" }), "4");
+    const preset = defaultPreset("Trim Rings", attributeColumns([{ category: "Trim Rings", attributes: trim.attributes }], "Trim Rings"));
+    assert.equal(preset.items.some((item) => item.source === "v:Wheel Diameter (in)"), true);
+    assert.equal(preset.items.some((item) => item.source === "v:Quantity (Set Of)"), true);
   });
 
   it("leaves size and material out of a category that has neither column", () => {

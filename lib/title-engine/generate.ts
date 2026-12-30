@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { listingBrand, sanitizeListingText } from "./compliance.ts";
 import { findCollision, type CollisionIndex } from "./duplicates.ts";
+import { enrichAttributes } from "./derive-attributes.ts";
 import { ATTRIBUTE_ALIASES, buildInput, columnMatchesAliases, productIsUniversal, referencePresetItems, referenceYearText } from "./reference-build.ts";
 
 /** Amazon title 75 and highlights 125, joined by ", ". eBay 80 and Walmart 150 have no highlights. */
@@ -83,8 +84,9 @@ export function defaultPreset(category: string, columns?: string[]): TitlePreset
     { id: "brand", label: "Brand name", kind: "T", source: "gen:brand", format: "{v}" },
     { id: "category", label: "Category", kind: "T", source: "sys:cat", format: "{v}" },
   ];
+  const wheelCategory = /wheel|hubcap|trim ring|center cap|simulator|impostor/i.test(category);
   for (const extra of TITLE_EXTRAS) {
-    if (columnsInclude(columns, extra.source)) items.push({ ...extra.item });
+    if (columnsInclude(columns, extra.source) || (wheelCategory && columnsInclude(columns, "v:Wheel Diameter (in)"))) items.push({ ...extra.item });
   }
   items.push({ id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for", "Compatible with"] });
   for (const extra of CATALOG_EXTRAS) {
@@ -231,7 +233,7 @@ export function attributeColumns(products: { category: string; attributes: Recor
   const keys = new Set<string>();
   for (const product of products) {
     if (category && product.category.toLowerCase() !== category.toLowerCase()) continue;
-    for (const [key, value] of Object.entries(product.attributes)) {
+    for (const [key, value] of Object.entries(enrichAttributes(product))) {
       if (value && value.trim()) keys.add(key);
     }
   }
