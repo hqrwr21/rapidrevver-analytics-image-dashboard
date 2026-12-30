@@ -1,4 +1,5 @@
 import type { GenerateInput, PresetItem, VehicleRow } from "./types";
+import { normalizePartType } from "../title-data/parse.ts";
 
 /** Highlights are one subtitle line. The original rejects " | ". */
 export const HIGHLIGHT_SEPARATOR = ", ";
@@ -548,29 +549,94 @@ export function referenceBuild(row: RefRow, recipe: RefRecipe, ctx: RefContext, 
   return result;
 }
 
-const ATTRIBUTE_ALIASES: Record<string, string[]> = {
+export const ATTRIBUTE_ALIASES: Record<string, string[]> = {
   "v:Wheel Diameter (in)": ["size", "wheel diameter", "wheel diameter (in)", "wheel size"],
   "v:Mounting / Installation Type": ["style", "mounting", "mounting / installation type", "installation"],
   "v:Color": ["color", "color/finish", "colorfinish"],
   "v:Finish": ["finish"],
   "v:Material": ["material"],
-  "v:Quantity (Set Of)": ["pack", "quantity", "quantity (set of)", "set of"],
+  "v:Quantity (Set Of)": ["pack", "quantity", "quantity (set of)", "set of", "number of pieces"],
   "sys:radial": ["radial", "radial size", "sys:radial"],
-  "sys:cat": ["category", "cat"],
+  "sys:cat": ["category", "cat", "our category", "part type"],
 };
 
-function attributeValue(attributes: Record<string, string>, key: string): string {
-  let value = "";
-  if (attributes[key]) value = attributes[key];
-  else {
-    const names = new Set([key.toLowerCase(), ...(ATTRIBUTE_ALIASES[key] || []).map((name) => name.toLowerCase())]);
+export function columnMatchesAliases(column: string, aliases: string[]): boolean {
+  const key = column.trim().toLowerCase();
+  const compact = key.replace(/[^a-z0-9]+/g, "");
+  return aliases.some((alias) => {
+    const name = alias.toLowerCase();
+    return key === name || compact === name.replace(/[^a-z0-9]+/g, "") || key.includes(name);
+  });
+}
+
+function lookupAttribute(attributes: Record<string, string>, key: string): string {
+  if (attributes[key]) return attributes[key];
+  const names = [key, ...(ATTRIBUTE_ALIASES[key] || [])];
+  for (const alias of names) {
     for (const [column, columnValue] of Object.entries(attributes)) {
-      if (names.has(column.toLowerCase())) { value = columnValue; break; }
+      if (columnMatchesAliases(column, [alias]) && columnValue.trim()) return columnValue;
     }
   }
+  return "";
+}
+
+function shortenMaterial(value: string): string {
+  if (/acrylonitrile butadiene styrene/i.test(value)) return "ABS Plastic";
+  return value;
+}
+
+export function combineColorFinish(color: string, finish: string): string {
+  const shade = firstAlternative(color);
+  const coat = firstAlternative(finish);
+  if (!shade) return coat;
+  if (!coat) return shade;
+  const finishKey = coat.toLowerCase();
+  if (finishKey.includes("chrome")) return "Chrome";
+  if (finishKey.includes("polish")) return "Polished";
+  if (finishKey.includes("gloss")) {
+    if (/^silver$/i.test(shade)) return shade;
+    return /gloss/i.test(shade) ? shade : `Gloss ${shade}`;
+  }
+  if (finishKey.includes("matte")) return /matte/i.test(shade) ? shade : `Matte ${shade}`;
+  if (finishKey.includes("paint")) return shade;
+  return shade;
+}
+
+export function displayPartNoun(value: string): string {
+  return normalizePartType(value);
+}
+
+export function listingCategory(category: string, attributes: Record<string, string>): string {
+  if (/restyling|grille accessories/i.test(category)) {
+    const partType = lookupAttribute(attributes, "Part Type") || lookupAttribute(attributes, "part type");
+    if (partType) return displayPartNoun(partType);
+  }
+  if (!category) {
+    const partType = lookupAttribute(attributes, "Part Type");
+    if (partType) return displayPartNoun(partType);
+  }
+  return displayPartNoun(category);
+}
+
+export function productIsUniversal(attributes: Record<string, string>): boolean {
+  for (const [column, value] of Object.entries(attributes)) {
+    if (/fit type|fitment mode|universal/i.test(column) && /^univ/i.test(value.trim())) return true;
+  }
+  return false;
+}
+
+function attributeValue(attributes: Record<string, string>, key: string): string {
+  let value = lookupAttribute(attributes, key);
+  if (key === "v:Color") {
+    const color = lookupAttribute(attributes, "v:Color");
+    const finish = lookupAttribute(attributes, "v:Finish");
+    value = combineColorFinish(color, finish);
+  }
   if (!value) return "";
-  if (key === "v:Color" || key === "v:Finish") return firstAlternative(value);
+  if (key === "v:Finish") return firstAlternative(value);
+  if (key === "v:Material") return shortenMaterial(firstAlternative(value));
   if (key === "v:Wheel Diameter (in)") return bareDiameter(value);
+  if (key === "sys:cat") return displayPartNoun(value);
   return value;
 }
 
@@ -595,14 +661,17 @@ export function inputToReference(input: GenerateInput): { row: RefRow; recipe: R
   const aces = acesFor(input.vehicles);
   const fit = input.fitment.length ? { d: { veh: [...groups.values()], aces, label: input.product.category } } : null;
   const data: Record<string, string> = { ...input.product.attributes };
-  if (input.product.category) data["sys:cat"] = input.product.category;
+  const category = listingCategory(input.product.category, input.product.attributes);
+  if (category) data["sys:cat"] = category;
   for (const item of input.preset.items) {
     const value = attributeValue(input.product.attributes, item.source);
     if (value && !data[item.source]) data[item.source] = value;
   }
   const radial = attributeValue(input.product.attributes, "sys:radial");
+  const diameter = attributeValue(input.product.attributes, "v:Wheel Diameter (in)");
   if (/^\d+$/.test(radial)) data["sys:radial"] = `R${radial}`;
   else if (radial) data["sys:radial"] = radial;
+  else if (/^\d+(?:\.\d+)?$/.test(diameter)) data["sys:radial"] = `R${diameter}`;
   const limits = input.marketplace === "custom"
     ? { title: input.customLimits?.title || 0, hl: input.customLimits?.highlights || 0, hlOn: input.customLimits?.highlightsOn !== false && (input.customLimits?.highlightsOn || (input.customLimits?.highlights || 0) > 0) }
     : input.marketplace === "amazon"
@@ -610,7 +679,10 @@ export function inputToReference(input: GenerateInput): { row: RefRow; recipe: R
       : input.marketplace === "ebay"
         ? { title: 80, hl: 0, hlOn: false }
         : { title: 150, hl: 0, hlOn: false };
-  const items: RefItem[] = input.preset.items.map((item) => {
+  const presetItems = input.fitmentMode === "universal" && !input.preset.items.some((item) => item.source === "gen:univ")
+    ? [...input.preset.items, { id: "universal", label: "Universal fit", kind: "TH" as const, source: "gen:univ", format: "{v}" }]
+    : input.preset.items;
+  const items: RefItem[] = presetItems.map((item) => {
     const key = item.source === "brand" ? "gen:brand" : item.source === "fitment" ? "gen:fit" : item.source;
     if (key.startsWith("attr:")) {
       const value = attributeValue(input.product.attributes, key.slice(5));

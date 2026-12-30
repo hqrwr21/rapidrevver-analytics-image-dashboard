@@ -41,6 +41,7 @@ export type ProductRow = {
   brand: string;
   category: string;
   attributes: Record<string, string>;
+  altVpns?: string[];
 };
 
 export type FitmentRow = {

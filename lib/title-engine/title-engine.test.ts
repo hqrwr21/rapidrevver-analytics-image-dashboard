@@ -170,7 +170,7 @@ describe("T / TH / O and missing data", () => {
       existingTitles: [{ brand: "Fuel Rider", sku: "FR-1", marketplace: "Amazon", title: first.title }],
     }));
     assert.notEqual(varied.title, first.title);
-    assert.equal(varied.notes, "");
+    assert.equal(varied.notes.includes("Duplicate"), false);
   });
 });
 

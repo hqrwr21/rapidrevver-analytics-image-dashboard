@@ -57,8 +57,9 @@ export function bulkPreview<T>(rows: T[], limit = BULK_PREVIEW_LIMIT): { shown: 
   return { shown: rows.slice(0, limit), hidden: Math.max(0, rows.length - limit) };
 }
 
-export function commitNotice(mode: "replace" | "append", count: number, kind: string, saved: boolean, configured: boolean): string | null {
+export function commitNotice(mode: "replace" | "append" | "keep-dropped", count: number, kind: string, saved: boolean, configured: boolean): string | null {
   if (!saved) return null;
   const noun = kind === "products" ? "product" : kind === "vehicles" ? "vehicle" : kind === "titles" ? "existing title" : kind;
-  return `${mode === "replace" ? "Replaced" : "Appended"} ${count.toLocaleString()} ${noun} rows${configured ? "" : " in this session"}.`;
+  const verb = mode === "append" ? "Appended" : mode === "keep-dropped" ? "Replaced and kept dropped" : "Replaced";
+  return `${verb} ${count.toLocaleString()} ${noun} rows${configured ? "" : " in this session"}.`;
 }

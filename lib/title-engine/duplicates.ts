@@ -3,13 +3,13 @@ import type { ExistingTitle } from "./types";
 /** Jaccard similarity at or above this value is a near-duplicate. */
 export const DUPLICATE_TOKEN_THRESHOLD = 0.8;
 
-export const PROTECTED_BRANDS = ["OxGord", "Fuel Rider", "MotorUp America", "Cabrillo"] as const;
+export const PROTECTED_BRANDS = ["OxGord", "Fuel Rider", "MotorUP America", "Cabrillo"] as const;
 
 export function canonicalBrand(value: string): string {
   const compact = value.toLowerCase().replace(/[^a-z]/g, "");
   if (compact === "ox" || compact.includes("oxgord")) return "OxGord";
   if (compact.includes("fuel")) return "Fuel Rider";
-  if (compact.includes("motor")) return "MotorUp America";
+  if (compact.includes("motor")) return "MotorUP America";
   if (compact === "cab" || compact.includes("cabrillo")) return "Cabrillo";
   return value.trim();
 }
