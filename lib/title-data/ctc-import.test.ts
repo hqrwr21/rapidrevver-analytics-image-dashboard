@@ -186,6 +186,7 @@ describe("generated titles from the new catalog", () => {
       vehicles,
       preset,
       fitmentMode: "specific",
+      fitmentLoaded: fitment.length > 0,
       checkedAttributes: [],
       existingTitles: [],
       batchTitles: [],
@@ -221,7 +222,10 @@ describe("generated titles from the new catalog", () => {
     assert.match(universal.title, /Universal Fit/);
 
     const missingVpn = run("56317BLK", "Fuel Rider");
-    assert.equal(missingVpn.status, "Missing fitment");
+    assert.equal(missingVpn.status, "OK");
+    assert.match(missingVpn.title, /Universal Fit/);
+    assert.match(missingVpn.notes, /No fitment found/);
+    assert.equal(/\b(for|Compatible with)\s*$/i.test(missingVpn.title), false);
     const legacyFitment = parseFitmentMatrix(matrix("fitment-ctc.csv")).rows;
     const legacyProduct = findProductByPart(products, "56317BLK")!;
     const legacy = generateTitle({

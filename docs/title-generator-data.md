@@ -126,7 +126,7 @@ Optional:
 | Marketplace | `Marketplace` | Amazon |
 | Brand | `Brand` | Blank, and the product row's brand is used |
 | Marketplace SKU | `Marketplace SKU`, `SKU` | Blank |
-| Fitment | `Fitment`, `Fitment Specific/Universal`, `Fitment Mode` | Specific. A value starting with `univ` is Universal |
+| Fitment | `Fitment`, `Fitment Specific/Universal`, `Fitment Mode` | Blank uses Specific, and falls back to Universal when that product has no fitment. A value starting with `spec` stays Specific. A value starting with `univ` is Universal |
 
 Example:
 

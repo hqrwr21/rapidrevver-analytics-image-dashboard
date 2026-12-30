@@ -53,6 +53,8 @@ describe("messy csv", () => {
     const bulk = parseBulkMatrix(parseCsvMatrix("Marketplace,Brand,Marketplace SKU,VPN,Fitment Specific/Universal\nAmazon,OxGord,OX-1,\nWalmart,MotorUp America,MU-1,WS17,Universal\nAmazon,Cabrillo,CAB-1,WS17,Specific\n"));
     assert.equal(bulk.invalid, 1);
     assert.equal(bulk.rows[0].fitmentMode, "universal");
+    assert.equal(bulk.rows[0].specificExplicit, false);
+    assert.equal(bulk.rows[1].specificExplicit, true);
     assert.equal(bulk.rows[0].marketplace, "Walmart");
 
     const missing = parseProductMatrix(parseCsvMatrix("Color\nBlack\n"));
