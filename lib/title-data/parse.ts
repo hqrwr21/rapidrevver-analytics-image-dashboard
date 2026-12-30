@@ -122,7 +122,7 @@ export type ProductUpload = { vpn: string; brand: string; category: string; attr
 export type FitmentUpload = { part: string; make: string; model: string; trim: string; year: number };
 export type VehicleUpload = { year: number; make: string; model: string; vehicleType: string; submodel: string; bodyType: string };
 export type TitleUpload = { brand: string; sku: string; marketplace: string; title: string; highlights?: string };
-export type BulkUpload = { marketplace: string; brand: string; sku: string; vpn: string; fitmentMode: "specific" | "universal" };
+export type BulkUpload = { marketplace: string; brand: string; sku: string; vpn: string; fitmentMode: "specific" | "universal"; specificExplicit?: boolean };
 export type TitleParseOptions = { brandHint?: string; filename?: string };
 
 function findHeaderRow(matrix: string[][], test: (headers: string[]) => boolean, limit = 5): number {
@@ -492,6 +492,7 @@ export function parseBulkMatrix(matrix: string[][]): ParsedUpload<BulkUpload> {
       sku: sku >= 0 ? cell(cells, sku) : "",
       vpn: id,
       fitmentMode: mode.startsWith("univ") ? "universal" : "specific",
+      specificExplicit: mode.startsWith("spec"),
     });
   });
   return { rows, invalid, notes: [] };

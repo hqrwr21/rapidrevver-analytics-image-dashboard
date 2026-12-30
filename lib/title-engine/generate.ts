@@ -154,13 +154,28 @@ export function renderedTitles(input: GenerateInput): string[] {
   return [...new Set(candidates(input).map((variant) => buildInput(variant).title).filter(Boolean))];
 }
 
+const UNIVERSAL_FALLBACK_NOTE = "No fitment found, so this title uses Universal Fit.";
+
+function fallsBackToUniversal(input: GenerateInput): boolean {
+  return input.fitmentMode === "specific"
+    && input.fitment.length === 0
+    && input.fitmentLoaded === true
+    && input.specificExplicit !== true;
+}
+
 function withListingBrand(input: GenerateInput): GenerateInput {
   const brand = listingBrand(input.product.brand);
-  const fitmentMode = input.fitmentMode === "specific" && input.fitment.length === 0 && productIsUniversal(input.product.attributes)
+  const fitmentMode = fallsBackToUniversal(input) || (input.fitmentMode === "specific" && input.fitment.length === 0 && productIsUniversal(input.product.attributes))
     ? "universal"
     : input.fitmentMode;
   if (brand === input.product.brand && fitmentMode === input.fitmentMode) return input;
   return { ...input, fitmentMode, product: { ...input.product, brand } };
+}
+
+function withFallbackNote(input: GenerateInput, result: GenerateResult): GenerateResult {
+  if (!fallsBackToUniversal(input) || !result.title) return result;
+  const notes = [UNIVERSAL_FALLBACK_NOTE, result.notes].filter(Boolean).join(" ");
+  return { ...result, notes };
 }
 
 function sanitizeBuilt(input: GenerateInput, title: string, highlights: string): { title: string; highlights: string } {
@@ -185,7 +200,7 @@ export function generateTitle(input: GenerateInput, existingIndex?: CollisionInd
     if (!built.title) {
       const status = built.noFit ? "Missing fitment" : built.missMand.length ? "Mandatory missing" : "No data";
       const notes = built.notes || resultNotes(status, built.left.join("; "));
-      return { status, title: "", highlights: built.hl || "", notes, output: built.out || status, variants: tried, placement: built.placement };
+      return withFallbackNote(input, { status, title: "", highlights: built.hl || "", notes, output: built.out || status, variants: tried, placement: built.placement });
     }
     const cleaned = sanitizeBuilt(ready, built.title, built.hl || "");
     if (tried.includes(cleaned.title)) continue;
@@ -195,13 +210,13 @@ export function generateTitle(input: GenerateInput, existingIndex?: CollisionInd
       const status = built.missMand.length ? "Mandatory missing" : built.noFit ? "Missing fitment" : "OK";
       const notes = resultNotes(status, built.left.join("; "));
       const output = built.out.replace(built.title, cleaned.title);
-      return { status, title: cleaned.title, highlights: cleaned.highlights, notes, output, variants: tried, placement: built.placement };
+      return withFallbackNote(input, { status, title: cleaned.title, highlights: cleaned.highlights, notes, output, variants: tried, placement: built.placement });
     }
     flagged = hit;
   }
   const cleaned = sanitizeBuilt(ready, last.title, last.hl || "");
   const notes = flagged ? `Duplicate of ${flagged.brand} ${flagged.sku}` : last.missMand.length ? "Mandatory missing" : "";
-  return {
+  return withFallbackNote(input, {
     status: last.noFit ? "Missing fitment" : last.missMand.length ? "Mandatory missing" : "OK",
     title: cleaned.title,
     highlights: cleaned.highlights,
@@ -209,7 +224,7 @@ export function generateTitle(input: GenerateInput, existingIndex?: CollisionInd
     output: last.out || (last.noFit ? "Missing fitment" : "No data"),
     variants: tried,
     placement: last.placement,
-  };
+  });
 }
 /** Bulk rows in the open category honor the checklist. Other categories use every filled column. */
 /** Status and notes often repeat the same flag. Keep one copy. */

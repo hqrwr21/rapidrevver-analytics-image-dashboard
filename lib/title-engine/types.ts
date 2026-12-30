@@ -86,6 +86,10 @@ export type GenerateInput = {
   preset: TitlePreset;
   /** Specific uses the tightest fitment. Universal uses the level-5 phrase. */
   fitmentMode: "specific" | "universal";
+  /** True when a fitment file is loaded. A missing file must not fall back to universal. */
+  fitmentLoaded?: boolean;
+  /** True when the user or a bulk row explicitly chose Specific. */
+  specificExplicit?: boolean;
   checkedAttributes: string[];
   existingTitles: ExistingTitle[];
   batchTitles: ExistingTitle[];

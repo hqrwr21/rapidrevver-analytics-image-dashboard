@@ -262,11 +262,12 @@ export default function TitleGeneratorPanel() {
       vehicles,
       preset: presetForProduct(product),
       fitmentMode: "specific",
+      fitmentLoaded: fitment.length > 0,
       checkedAttributes: checked,
       existingTitles: titles,
       batchTitles: [],
     });
-  }, [products, vpn, fitmentIndex, vehicles, preset, checked, titles, marketplace, customTitle, customHighlights, highlightsOn, previewBrand]);
+  }, [products, vpn, fitment, fitmentIndex, vehicles, preset, checked, titles, marketplace, customTitle, customHighlights, highlightsOn, previewBrand]);
 
   const singleStampNow = JSON.stringify({
     vpn: vpn.trim().toLowerCase(),
@@ -341,6 +342,7 @@ export default function TitleGeneratorPanel() {
         vehicles,
         preset: presetForProduct(product),
         fitmentMode: "specific",
+        fitmentLoaded: fitment.length > 0,
         checkedAttributes: checked,
         existingTitles: titles,
         batchTitles: [],
@@ -513,6 +515,8 @@ export default function TitleGeneratorPanel() {
           vehicles,
           preset: rowPreset,
           fitmentMode: row.fitmentMode,
+          fitmentLoaded: fitment.length > 0,
+          specificExplicit: row.specificExplicit === true,
           checkedAttributes: checkedForBulk(category, product?.category || "", checked, attributeColumns(products, product?.category || category)),
           existingTitles: titles,
           batchTitles: batch,
@@ -525,7 +529,7 @@ export default function TitleGeneratorPanel() {
         Brand: row.brand || previewBrand || product?.brand || "",
         "Marketplace SKU": row.sku,
         VPN: row.vpn,
-        Fitment: row.fitmentMode === "universal" ? "Universal" : "Specific",
+        Fitment: row.fitmentMode === "universal" || result.notes.includes("No fitment found") ? "Universal" : "Specific",
         Title: result.title,
         Highlights: result.highlights,
         Notes: flags,
@@ -688,7 +692,8 @@ export default function TitleGeneratorPanel() {
                       <p className="mt-1 text-slate-500">{singleResult.highlights.length}/{marketplace === "amazon" ? limits.highlights : customHighlights || "no limit"} highlight characters</p>
                     </>
                   ) : <p className="mt-3 text-slate-500">{highlightsReason(marketplace, highlightsOn, "")}</p>}
-                  {singleResult.notes ? <p className="mt-2 font-medium text-red-700">{singleResult.notes}</p> : null}
+                  {singleResult.notes.includes("No fitment found") ? <p className="mt-2 text-sm text-amber-900">{singleResult.notes.split(" No fitment found")[0] === singleResult.notes ? singleResult.notes : "No fitment found, so this title uses Universal Fit."}</p> : null}
+                  {singleResult.notes.replace("No fitment found, so this title uses Universal Fit.", "").trim() ? <p className="mt-2 font-medium text-red-700">{singleResult.notes.replace("No fitment found, so this title uses Universal Fit.", "").trim()}</p> : null}
                 </div>
               ) : null}
             </div>

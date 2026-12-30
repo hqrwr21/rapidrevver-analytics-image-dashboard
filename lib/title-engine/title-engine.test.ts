@@ -122,6 +122,28 @@ describe("T / TH / O and missing data", () => {
     assert.equal(generateTitle(wheelInput({ product: { vpn: "", brand: "", category: "", attributes: {} } })).status, "No data");
   });
 
+  it("falls back to universal when a loaded fitment file has no rows for the product", () => {
+    const fallback = generateTitle(wheelInput({ fitment: [], fitmentLoaded: true }));
+    assert.equal(fallback.status, "OK");
+    assert.match(fallback.title, /Universal Fit/);
+    assert.match(fallback.notes, /No fitment found/);
+    assert.equal(/\b(for|Compatible with)\s*$/i.test(fallback.title), false);
+    assert.equal(/\b(for|Compatible with)\s*$/i.test(fallback.highlights), false);
+    const explicit = generateTitle(wheelInput({ fitment: [], fitmentLoaded: true, specificExplicit: true }));
+    assert.equal(explicit.status, "Missing fitment");
+    const fitted = generateTitle(wheelInput({ fitmentLoaded: true }));
+    assert.equal(fitted.title, REFERENCE);
+    assert.equal(fitted.notes.includes("No fitment found"), false);
+    const hubcap = generateTitle(wheelInput({
+      fitment: [],
+      fitmentLoaded: true,
+      product: { vpn: "105115S", brand: "OxGord", category: "Hubcaps", attributes: { Size: "15", Style: "Snap-On", Color: "Silver", Pack: "4" } },
+      preset: defaultPreset("Hubcaps"),
+    }));
+    assert.match(hubcap.title, /Universal Fit/);
+    assert.equal(/\b(for|Compatible with)\s*$/i.test(`${hubcap.title} ${hubcap.highlights}`), false);
+  });
+
   it("reads Color/Finish and a size written as 14 Inch", () => {
     const result = generateTitle({
       marketplace: "amazon",
