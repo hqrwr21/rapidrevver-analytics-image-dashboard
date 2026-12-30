@@ -14,6 +14,8 @@ export type PresetItem = {
   format?: string;
   /** Highlights wording. Empty string means the same words as the title. */
   hlFormat?: string;
+  /** Unit appended to this attribute, such as inch, in, ", or mm. "none" keeps the bare value. Size defaults to inch when unset. */
+  unit?: string;
   /** Keyword text, with "|" alternatives and {Attribute} tokens. */
   text?: string;
   /** Fitment lead-ins, most preferred first. */

@@ -1,6 +1,7 @@
 import type { GenerateInput, PresetItem, VehicleRow } from "./types";
 import { normalizePartType } from "../title-data/parse.ts";
 import { enrichAttributes } from "./derive-attributes.ts";
+import { applyChosenUnit, bareMeasurement, isSizeSource, resolvedUnit, templateHasUnit } from "./units.ts";
 
 /** Highlights are one subtitle line. The original rejects " | ". */
 export const HIGHLIGHT_SEPARATOR = ", ";
@@ -33,6 +34,7 @@ export type RefItem = {
   key: string;
   fmt?: string | null;
   hlFmt?: string | null;
+  unit?: string;
   text?: string;
   where?: "hl";
   words?: string[];
@@ -324,8 +326,25 @@ function variantsOf(item: RefItem, row: RefRow, fit: RefFit | null, recipe: RefR
   const value = keyword ? "" : clean(valueOf(row, item.key, fit, recipe, ctx));
   if (!keyword && !value) return { none: "no value" };
   const template = which === "hl" && highlightFormatOf(item).trim() ? highlightFormatOf(item) : keyword ? (item.text || "") : formatOf(item).trim() || "{v}";
-  const forms = [...new Set(template.split("|").map((part) => fillTemplate(part, value, row, fit, recipe, ctx)).filter((part): part is string => Boolean(part)))].sort((a, b) => a.length - b.length);
+  const unit = keyword ? "" : resolvedUnit(item.key, item.unit);
+  const measured = !keyword && (isSizeSource(item.key) || Boolean(unit) || item.unit != null);
+  const bare = measured ? bareMeasurement(value) : value;
+  const forms = [...new Set(template.split("|").flatMap((part) => {
+    const fill = measured && templateHasUnit(part) ? bare : measured && unit ? formatWithUnitSafe(bare, unit) : bare;
+    const filled = fillTemplate(part, measured ? fill : value, row, fit, recipe, ctx);
+    if (!filled) return [];
+    const rendered = measured ? applyChosenUnit(filled, bare, unit) : filled;
+    // Inch keeps the shorter quote form so a tight title can still fit.
+    if (measured && unit === "inch" && rendered === formatWithUnitSafe(bare, "inch")) return [rendered, `${bare}"`];
+    return [rendered];
+  }).filter(Boolean))].sort((a, b) => a.length - b.length);
   return forms.length ? { vs: forms } : { none: keyword ? "empty, or a {value} in it has no data" : "format left nothing" };
+}
+
+function formatWithUnitSafe(bare: string, unit: string): string {
+  if (!unit) return bare;
+  if (unit === '"' || unit === "”") return `${bare}"`;
+  return `${bare} ${unit}`;
 }
 
 function itemLabel(item: RefItem): string {
@@ -701,6 +720,7 @@ export function inputToReference(input: GenerateInput): { row: RefRow; recipe: R
       key,
       fmt: item.format,
       hlFmt: item.hlFormat,
+      unit: item.unit,
       text: item.text,
       where: item.highlightsFirst ? "hl" : undefined,
       words: item.fitWords,
@@ -731,7 +751,7 @@ export const REFERENCE_HIGHLIGHTS = "Custom Wheel Covers/ Tire Cap for R17 Truck
 export function referencePresetItems(): PresetItem[] {
   return [
     { id: "brand", label: "Brand", kind: "TH", source: "gen:brand", format: "{v}" },
-    { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "" },
+    { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "", unit: "inch" },
     { id: "style", label: "Installation", kind: "TH", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "" },
     { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "", hlFormat: "" },
     { id: "noun", label: "Keyword", kind: "TH", source: "kw:ref-noun", text: "Rim Covers" },

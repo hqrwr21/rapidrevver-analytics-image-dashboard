@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs, canonicalBrand } from "./duplicates.ts";
 import { attributeColumns, checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
-import type { GenerateInput } from "./types.ts";
+import type { GenerateInput, TitlePreset } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
 import { columnMatchesAliases, readAttribute } from "./reference-build.ts";
 import { derivePack, deriveWheelSize, enrichAttributes } from "./derive-attributes.ts";
@@ -187,6 +187,43 @@ describe("T / TH / O and missing data", () => {
     const preset = defaultPreset("Trim Rings", attributeColumns([{ category: "Trim Rings", attributes: trim.attributes }], "Trim Rings"));
     assert.equal(preset.items.some((item) => item.source === "v:Wheel Diameter (in)"), true);
     assert.equal(preset.items.some((item) => item.source === "v:Quantity (Set Of)"), true);
+  });
+
+  it("adds a Size unit in titles and highlights without doubling it", () => {
+    const fitment = [{ part: "18916S", make: "Chevrolet", model: "Impala", trim: "LS", year: 2002 }];
+    const vehicles = [{ year: 2002, make: "Chevrolet", model: "Impala", vehicleType: "Car", submodel: "LS", bodyType: "Sedan" }];
+    const product = { vpn: "18916S", brand: "Fuel Rider", category: "Center Caps", attributes: { "Wheel Diameter (in)": '16"', Color: "Silver" } };
+    const saved = (unit?: string, format = "{v}", hlFormat = "{v}"): TitlePreset => ({
+      category: "Center Caps",
+      phrases: [],
+      leadIn: "for",
+      items: [
+        { id: "brand", label: "Brand", kind: "T", source: "gen:brand", format: "{v}" },
+        { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format, hlFormat, unit, highlightsFirst: true },
+        { id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for"] },
+      ],
+    });
+    const run = (preset: TitlePreset) => generateTitle({ marketplace: "amazon", product, fitment, vehicles, preset, fitmentMode: "specific", checkedAttributes: [], existingTitles: [], batchTitles: [] });
+    const legacy = run(saved(undefined));
+    assert.match(`${legacy.title} ${legacy.highlights}`, /16 inch|16"/);
+    assert.equal(/16 inch inch|16" inch|16 inch"/.test(`${legacy.title} ${legacy.highlights}`), false);
+    assert.equal(legacy.title.length <= 75, true);
+    const bare = run(saved("none"));
+    assert.match(`${bare.title} ${bare.highlights}`, /\b16\b/);
+    assert.equal(/16\s*(inch|in|")/i.test(`${bare.title} ${bare.highlights}`), false);
+    const inTitle = run({ ...saved(undefined, "{v}", ""), items: saved(undefined, "{v}", "").items.map((item) => item.id === "size" ? { ...item, highlightsFirst: false } : item) });
+    assert.match(inTitle.title, /16 inch|16"/);
+    const metric = run(saved("mm"));
+    assert.match(`${metric.title} ${metric.highlights}`, /16 mm/);
+    assert.equal(/16 mm mm/.test(`${metric.title} ${metric.highlights}`), false);
+    for (const category of ["Wheel Skins", "Hubcaps", "Trim Rings", "Center Caps", "Wheel Simulators", "Wheel Cover"]) {
+      const preset = defaultPreset(category, ["Wheel Diameter (in)", "Color", "Material", "Quantity (Set Of)"]);
+      const size = preset.items.find((item) => item.source === "v:Wheel Diameter (in)");
+      assert.equal(size?.unit || "inch", "inch");
+      const result = generateTitle({ marketplace: "amazon", product: { ...product, category }, fitment, vehicles, preset, fitmentMode: "specific", checkedAttributes: [], existingTitles: [], batchTitles: [] });
+      assert.match(`${result.title} ${result.highlights}`, /16 inch|16"|16 Inch/);
+      assert.equal(result.title.length <= 75, true);
+    }
   });
 
   it("leaves size and material out of a category that has neither column", () => {

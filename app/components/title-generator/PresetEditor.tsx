@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { PresetFormat, PresetItem, ProductRow, TitlePreset } from "../../../lib/title-engine/types";
+import { isSizeSource, UNIT_CHOICES } from "../../../lib/title-engine/units";
 
 const BRANDS = ["OxGord", "Fuel Rider", "MotorUP America", "Cabrillo"];
 const KINDS = [
@@ -84,6 +85,26 @@ export function exampleFormats(): PresetFormat[] {
     { name: "Hubcaps, Impostors, Wheel Simulators -Fuel Rider", items },
     { name: "Hubcaps, Impostors, Wheel Simulators -OxGord", items: items.map((item) => ({ ...item })) },
   ];
+}
+
+function UnitField({ item, onUnit }: { item: PresetItem; onUnit: (unit: string) => void }) {
+  const current = item.unit?.trim() ? item.unit.trim() : (isSizeSource(item.source) ? "inch" : "none");
+  const known = (UNIT_CHOICES as readonly string[]).includes(current);
+  const [custom, setCustom] = React.useState(!known);
+  return (
+    <label className="flex items-center gap-1 text-xs text-slate-600">
+      Unit
+      <select aria-label={`${item.label} unit`} className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm" value={custom || !known ? "custom" : current} onChange={(event) => {
+        if (event.target.value === "custom") { setCustom(true); return; }
+        setCustom(false);
+        onUnit(event.target.value);
+      }}>
+        {UNIT_CHOICES.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+        <option value="custom">Type a unit…</option>
+      </select>
+      {custom || !known ? <input aria-label={`${item.label} custom unit`} className="w-24 rounded-lg border border-slate-300 px-2 py-2 text-sm" value={known ? "" : item.unit || ""} placeholder="unit" onChange={(event) => onUnit(event.target.value)} /> : null}
+    </label>
+  );
 }
 
 function columnValue(preview: ProductRow | undefined, names: string[]): string {
@@ -278,6 +299,7 @@ export default function PresetEditor({ preset, onChange, columns, preview, hasFi
             <span className="text-sm font-medium text-slate-800">{chipName(item)}</span>
             {keywordItem ? <input className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" value={item.text || ""} onChange={(event) => commit(preset.items.map((entry) => entry.id === item.id ? { ...entry, text: event.target.value } : entry))} /> : item.source === "gen:fit" ? <span className="text-xs text-slate-500">Fitment is shortened automatically.</span> : <input className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder='Title wording, e.g. {v}"|{v} inch' value={item.format ?? ""} onChange={(event) => commit(preset.items.map((entry) => entry.id === item.id ? { ...entry, format: event.target.value } : entry))} />}
             {item.source !== "gen:fit" ? <input className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="Highlights wording" value={item.hlFormat ?? ""} onChange={(event) => commit(preset.items.map((entry) => entry.id === item.id ? { ...entry, hlFormat: event.target.value } : entry))} /> : null}
+            {!keywordItem && item.source !== "gen:fit" ? <UnitField item={item} onUnit={(unit) => commit(preset.items.map((entry) => entry.id === item.id ? { ...entry, unit } : entry))} /> : null}
             <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={!!item.highlightsFirst} onChange={(event) => commit(preset.items.map((entry) => entry.id === item.id ? { ...entry, highlightsFirst: event.target.checked } : entry))} /> Highlights first</label>
             <button type="button" className="text-sm text-slate-600" onClick={() => setEditing(null)}>Done</button>
           </div>
@@ -287,7 +309,7 @@ export default function PresetEditor({ preset, onChange, columns, preview, hasFi
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500">Add attribute</span>
           {unused.map((option) => (
-            <button key={option.source} type="button" className="rounded-full border border-dashed border-blue-600 px-3 py-1 text-xs font-medium text-blue-700" onClick={() => addItem({ label: option.label, kind: "O", source: option.source, format: "{v}" })}>+ {option.label}</button>
+            <button key={option.source} type="button" className="rounded-full border border-dashed border-blue-600 px-3 py-1 text-xs font-medium text-blue-700" onClick={() => addItem({ label: option.label, kind: "O", source: option.source, format: "{v}", unit: isSizeSource(option.source) ? "inch" : undefined })}>+ {option.label}</button>
           ))}
         </div>
       ) : null}

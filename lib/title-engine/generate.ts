@@ -27,7 +27,7 @@ export const GEN_PHRASES = ["Snap-On", "Direct Fit", "OEM Style", "Heavy Duty"];
 export function hubcapPresetItems(): PresetItem[] {
   return [
     { id: "brand", label: "Brand", kind: "TH", source: "gen:brand", format: "{v}" },
-    { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" },
+    { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels", unit: "inch" },
     { id: "style", label: "Installation", kind: "TH", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "Easy {v} Installation" },
     { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "{v}", hlFormat: "{v} Finish" },
     { id: "noun", label: "Keyword", kind: "TH", source: "kw:hub-noun", text: "Hubcaps|Wheel Covers|Wheel Cover" },
@@ -53,7 +53,7 @@ export const GEN_REF_FORMATS: Record<string, PresetItem[]> = {
 };
 
 const TITLE_EXTRAS: { source: string; item: PresetItem }[] = [
-  { source: "v:Wheel Diameter (in)", item: { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" } },
+  { source: "v:Wheel Diameter (in)", item: { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels", unit: "inch" } },
 ];
 
 const CATALOG_EXTRAS: { source: string; item: PresetItem }[] = [
