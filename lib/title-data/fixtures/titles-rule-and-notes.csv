@@ -1,0 +1,8 @@
+"KEYSTONE ACTIVE TITLES - version 2 (review only, nothing uploaded)"
+
+Where the data comes from
+"Active parts: the executive dashboard's product list (data\amazon_sales.db), Keystone parts marked VPN Status = Active (856 parts; 61 Discontinued left out). The dashboard file on Rico's laptop was last saved 11/10/2026 12:28 PM PT, and the box copy matches it exactly."
+Category: the dashboard category for the part.
+"ASIN and listing SKUs: the dashboard's Amazon listing map, the Amapulse live data sheet (Keystone PN column) and SureDone. Listing SKU lists every Amazon SKU on that ASIN (AL- Al's Supply, RR-/FR- Ride and Rovver, SOT- Support Our Troops)."
+"Brand (which tab a row is on): the live Amazon brand on the Amapulse live data sheet. If there is no live data, the sheet Brand column, then the dashboard brand."
+"Title and highlights: the Amapulse live data sheet, read 11/12/2026 about 2:00 PM PT, after the sheet finished loading. This is the source of truth."

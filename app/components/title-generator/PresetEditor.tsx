@@ -3,7 +3,7 @@
 import React from "react";
 import type { PresetFormat, PresetItem, ProductRow, TitlePreset } from "../../../lib/title-engine/types";
 
-const BRANDS = ["OxGord", "Fuel Rider", "MotorUp America", "Cabrillo"];
+const BRANDS = ["OxGord", "Fuel Rider", "MotorUP America", "Cabrillo"];
 const KINDS = [
   { id: "T" as const, label: "Mandatory for Title" },
   { id: "TH" as const, label: "Mandatory Title + Highlight" },
@@ -114,13 +114,18 @@ export function availableAttributes(columns: string[]): { source: string; label:
   const known: Record<string, { source: string; label: string }> = {
     size: { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
     "wheel diameter": { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
+    "wheel diameter (in)": { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
+    "wheel size": { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
     color: { source: "v:Color", label: "Color" },
     "color/finish": { source: "v:Color", label: "Color" },
     finish: { source: "v:Finish", label: "Finish" },
     material: { source: "v:Material", label: "Material" },
     pack: { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
     quantity: { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
+    "quantity (set of)": { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
+    "number of pieces": { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
     mounting: { source: "v:Mounting / Installation Type", label: "Mounting / Installation Type" },
+    "mounting / installation type": { source: "v:Mounting / Installation Type", label: "Mounting / Installation Type" },
     style: { source: "v:Mounting / Installation Type", label: "Mounting / Installation Type" },
     "radial size": { source: "sys:radial", label: "Radial size" },
     description: { source: "attr:Description", label: "Description" },
@@ -192,12 +197,12 @@ export default function PresetEditor({ preset, onChange, columns, preview, hasFi
     if (item.source === "gen:ptype" || item.source === "sys:cat") return Boolean(preview?.category || columnValue(preview, ["category", "part type"]));
     if (!preview) return false;
     const known: Record<string, string[]> = {
-      "v:Wheel Diameter (in)": ["size", "wheel diameter"],
+      "v:Wheel Diameter (in)": ["size", "wheel diameter", "wheel diameter (in)", "wheel size"],
       "v:Color": ["color", "color/finish"],
       "v:Finish": ["finish", "color/finish"],
       "v:Material": ["material"],
-      "v:Quantity (Set Of)": ["pack", "quantity"],
-      "v:Mounting / Installation Type": ["mounting", "style"],
+      "v:Quantity (Set Of)": ["pack", "quantity", "quantity (set of)", "number of pieces"],
+      "v:Mounting / Installation Type": ["mounting", "style", "mounting / installation type"],
       "sys:radial": ["radial size", "radial"],
       "sys:cat": ["category"],
       "gen:ptype": ["part type", "category"],

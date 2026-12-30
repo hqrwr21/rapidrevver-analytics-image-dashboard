@@ -1,0 +1,81 @@
+Year,Make,Model,VehicleType,Submodel,BodyType
+1990,Mitsubishi,Mirage,Car,Base,Hatchback
+1990,Mitsubishi,Mirage,Car,RS,Hatchback
+1990,Mitsubishi,Mirage,Car,VL,Hatchback
+1991,Mitsubishi,Mirage,Car,Base,Hatchback
+1991,Mitsubishi,Mirage,Car,GS,Sedan
+1991,Mitsubishi,Mirage,Car,LS,Hatchback
+1991,Mitsubishi,Mirage,Car,SE,Hatchback
+1991,Mitsubishi,Mirage,Car,VL,Hatchback
+1992,Mitsubishi,Mirage,Car,Base,Hatchback
+1992,Mitsubishi,Mirage,Car,GS,Sedan
+1992,Mitsubishi,Mirage,Car,LS,Hatchback
+1992,Mitsubishi,Mirage,Car,SE,Hatchback
+1992,Mitsubishi,Mirage,Car,VL,Hatchback
+1993,Mitsubishi,Mirage,Car,ES,Coupe
+1993,Mitsubishi,Mirage,Car,LS,Coupe
+1993,Mitsubishi,Mirage,Car,S,Coupe
+1994,Chevrolet,Impala,Car,SS,Sedan
+1994,Mitsubishi,Mirage,Car,ES,Coupe
+1994,Mitsubishi,Mirage,Car,LS,Coupe
+1994,Mitsubishi,Mirage,Car,S,Coupe
+1995,Chevrolet,Impala,Car,SS,Sedan
+1995,Mitsubishi,Mirage,Car,ES,Coupe
+1995,Mitsubishi,Mirage,Car,LS,Coupe
+1995,Mitsubishi,Mirage,Car,S,Coupe
+1996,Chevrolet,Impala,Car,SS,Sedan
+1996,Mitsubishi,Mirage,Car,LS,Coupe
+1996,Mitsubishi,Mirage,Car,S,Coupe
+1997,Mitsubishi,Mirage,Car,DE,Coupe
+1997,Mitsubishi,Mirage,Car,LS,Coupe
+1998,Mitsubishi,Mirage,Car,DE,Coupe
+1998,Mitsubishi,Mirage,Car,LS,Coupe
+1999,Mitsubishi,Mirage,Car,DE,Coupe
+1999,Mitsubishi,Mirage,Car,LS,Coupe
+2000,Chevrolet,Impala,Car,Base,Sedan
+2000,Chevrolet,Impala,Car,LS,Sedan
+2000,Mitsubishi,Mirage,Car,DE,Coupe
+2000,Mitsubishi,Mirage,Car,LS,Coupe
+2000,Toyota,Tundra,Truck,Base,Standard Cab Pickup
+2000,Toyota,Tundra,Truck,Limited,Extended Cab Pickup
+2000,Toyota,Tundra,Truck,SR5,Extended Cab Pickup
+2001,Chevrolet,Impala,Car,Base,Sedan
+2001,Chevrolet,Impala,Car,LS,Sedan
+2001,Chevrolet,Silverado 2500 HD,Truck,Base,Crew Cab Pickup
+2001,Chevrolet,Silverado 2500 HD,Truck,LS,Crew Cab Pickup
+2001,Chevrolet,Silverado 2500 HD,Truck,LT,Crew Cab Pickup
+2001,Mitsubishi,Mirage,Car,DE,Coupe
+2001,Mitsubishi,Mirage,Car,ES,Sedan
+2001,Mitsubishi,Mirage,Car,LS,Coupe
+2001,Toyota,Prius,Car,Base,Sedan
+2001,Toyota,Sequoia,Truck,Limited,Sport Utility
+2001,Toyota,Sequoia,Truck,SR5,Sport Utility
+2001,Toyota,Tundra,Truck,Base,Standard Cab Pickup
+2001,Toyota,Tundra,Truck,Limited,Extended Cab Pickup
+2001,Toyota,Tundra,Truck,SR5,Extended Cab Pickup
+2002,Chevrolet,Impala,Car,Base,Sedan
+2002,Chevrolet,Impala,Car,LS,Sedan
+2002,Chevrolet,Silverado 2500 HD,Truck,Base,Crew Cab Pickup
+2002,Chevrolet,Silverado 2500 HD,Truck,LS,Crew Cab Pickup
+2002,Chevrolet,Silverado 2500 HD,Truck,LT,Crew Cab Pickup
+2002,Mitsubishi,Mirage,Car,DE,Coupe
+2002,Mitsubishi,Mirage,Car,LS,Coupe
+2002,Toyota,Prius,Car,Base,Sedan
+2002,Toyota,Sequoia,Truck,Limited,Sport Utility
+2002,Toyota,Sequoia,Truck,SR5,Sport Utility
+2002,Toyota,Tundra,Truck,Base,Standard Cab Pickup
+2002,Toyota,Tundra,Truck,Limited,Extended Cab Pickup
+2002,Toyota,Tundra,Truck,SR5,Extended Cab Pickup
+2003,Chevrolet,Impala,Car,Base,Sedan
+2003,Chevrolet,Impala,Car,LS,Sedan
+2003,Chevrolet,Impala,Car,LS Sport,Sedan
+2003,Chevrolet,Impala,Car,Police,Sedan
+2003,Chevrolet,Silverado 2500 HD,Truck,Base,Crew Cab Pickup
+2003,Chevrolet,Silverado 2500 HD,Truck,LS,Crew Cab Pickup
+2003,Chevrolet,Silverado 2500 HD,Truck,LT,Crew Cab Pickup
+2003,Chevrolet,Silverado 2500 HD,Truck,WT,Standard Cab Pickup
+2003,Toyota,Prius,Car,Base,Sedan
+2003,Toyota,Sequoia,Truck,Limited,Sport Utility
+2003,Toyota,Sequoia,Truck,SR5,Sport Utility
+2003,Toyota,Tundra,Truck,Base,Standard Cab Pickup
+2003,Toyota,Tundra,Truck,Limited,Extended Cab Pickup

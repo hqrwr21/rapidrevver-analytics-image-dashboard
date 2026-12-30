@@ -6,8 +6,9 @@ import type {
   TitleLimits,
   TitlePreset,
 } from "./types";
+import { listingBrand, sanitizeListingText } from "./compliance.ts";
 import { findCollision, type CollisionIndex } from "./duplicates.ts";
-import { buildInput, referencePresetItems, referenceYearText } from "./reference-build.ts";
+import { ATTRIBUTE_ALIASES, buildInput, columnMatchesAliases, productIsUniversal, referencePresetItems, referenceYearText } from "./reference-build.ts";
 
 /** Amazon title 75 and highlights 125, joined by ", ". eBay 80 and Walmart 150 have no highlights. */
 export const GEN_LIMITS: Record<Exclude<MarketplaceId, "custom">, TitleLimits> = {
@@ -22,21 +23,43 @@ export const GEN_HL_DEFAULTS = "{v}|{n} {v}|{first}";
 
 export const GEN_PHRASES = ["Snap-On", "Direct Fit", "OEM Style", "Heavy Duty"];
 
-/** Wheel Skins and Hubcaps share the original reference format, including the highlights phrase. */
+export function hubcapPresetItems(): PresetItem[] {
+  return [
+    { id: "brand", label: "Brand", kind: "TH", source: "gen:brand", format: "{v}" },
+    { id: "size", label: "Wheel Diameter", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" },
+    { id: "style", label: "Installation", kind: "TH", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "Easy {v} Installation" },
+    { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "{v}", hlFormat: "{v} Finish" },
+    { id: "noun", label: "Keyword", kind: "TH", source: "kw:hub-noun", text: "Hubcaps|Wheel Covers|Wheel Cover" },
+    { id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for", "Compatible with"] },
+    { id: "pack", label: "Pack", kind: "TH", source: "v:Quantity (Set Of)", format: "{n} Pc|{n}-Pack|Set of {n}", hlFormat: "Set of {n}" },
+    { id: "material", label: "Material", kind: "O", source: "v:Material", format: "{v}", hlFormat: "Durable {v} Construction", highlightsFirst: true },
+    {
+      id: "highlights",
+      label: "Highlights phrase",
+      kind: "TH",
+      source: "kw:hub-hl",
+      highlightsFirst: true,
+      text: "Snap-On Hubcaps for Standard Steel Wheels|Wheel Covers for Standard Steel Wheels|Replacement Hubcaps for Steel Wheels",
+    },
+  ];
+}
+
+/** Wheel Skins keep the Impostor wording. Hubcaps use steel-wheel Hubcaps / Wheel Cover wording. */
 export const GEN_REF_FORMATS: Record<string, PresetItem[]> = {
   "Wheel Skins": referencePresetItems(),
-  Hubcaps: referencePresetItems(),
+  Impostors: referencePresetItems(),
+  Hubcaps: hubcapPresetItems(),
 };
 
-const TITLE_EXTRAS: { needs: string[]; item: PresetItem }[] = [
-  { needs: ["size", "wheel diameter"], item: { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" } },
+const TITLE_EXTRAS: { source: string; item: PresetItem }[] = [
+  { source: "v:Wheel Diameter (in)", item: { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" } },
 ];
 
-const CATALOG_EXTRAS: { needs: string[]; item: PresetItem }[] = [
-  { needs: ["color/finish", "color", "finish"], item: { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "{v}", hlFormat: "{v} Finish", highlightsFirst: true } },
-  { needs: ["material"], item: { id: "material", label: "Material", kind: "TH", source: "v:Material", format: "{v}", hlFormat: "Durable {v} Construction", highlightsFirst: true } },
-  { needs: ["pack", "quantity"], item: { id: "pack", label: "Quantity (Set Of)", kind: "TH", source: "v:Quantity (Set Of)", format: "{n} Pc|{n}-Pack", hlFormat: "Set of {n}", highlightsFirst: true } },
-  { needs: ["mounting", "style"], item: { id: "mount", label: "Mounting / Installation Type", kind: "O", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "Easy {v} Installation", highlightsFirst: true } },
+const CATALOG_EXTRAS: { source: string; item: PresetItem }[] = [
+  { source: "v:Color", item: { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "{v}", hlFormat: "{v} Finish", highlightsFirst: true } },
+  { source: "v:Material", item: { id: "material", label: "Material", kind: "TH", source: "v:Material", format: "{v}", hlFormat: "Durable {v} Construction", highlightsFirst: true } },
+  { source: "v:Quantity (Set Of)", item: { id: "pack", label: "Quantity (Set Of)", kind: "O", source: "v:Quantity (Set Of)", format: "{n} Pc|{n}-Pack", hlFormat: "Set of {n}", highlightsFirst: true } },
+  { source: "v:Mounting / Installation Type", item: { id: "mount", label: "Mounting / Installation Type", kind: "O", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "Easy {v} Installation", highlightsFirst: true } },
 ];
 
 /** A saved preset that is only the old Brand + Category + Fitment fallback cannot fill highlights. */
@@ -45,23 +68,27 @@ export function isThinFallback(preset: TitlePreset): boolean {
   return sources === "gen:brand|gen:fit|sys:cat" || sources === "brand|fitment|sys:cat";
 }
 
+function columnsInclude(columns: string[] | undefined, source: string): boolean {
+  if (!columns) return true;
+  const aliases = [source.replace(/^v:/, ""), ...(ATTRIBUTE_ALIASES[source] || [])];
+  return columns.some((column) => columnMatchesAliases(column, aliases));
+}
+
 export function defaultPreset(category: string, columns?: string[]): TitlePreset {
-  const known = GEN_REF_FORMATS[category];
+  const known = GEN_REF_FORMATS[category] || (/^impostors?$/i.test(category) ? GEN_REF_FORMATS.Impostors : undefined);
   if (known) {
     return { category, items: known.map((item) => ({ ...item })), phrases: [...GEN_PHRASES], leadIn: GEN_FIT_WORDS[0] };
   }
-  const available = columns?.map((column) => column.toLowerCase());
-  const include = (needs: string[]) => !available || needs.some((need) => available.includes(need));
   const items: PresetItem[] = [
     { id: "brand", label: "Brand name", kind: "T", source: "gen:brand", format: "{v}" },
     { id: "category", label: "Category", kind: "T", source: "sys:cat", format: "{v}" },
   ];
   for (const extra of TITLE_EXTRAS) {
-    if (include(extra.needs)) items.push({ ...extra.item });
+    if (columnsInclude(columns, extra.source)) items.push({ ...extra.item });
   }
   items.push({ id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for", "Compatible with"] });
   for (const extra of CATALOG_EXTRAS) {
-    if (include(extra.needs)) items.push({ ...extra.item });
+    if (columnsInclude(columns, extra.source) || (extra.source === "v:Color" && columnsInclude(columns, "v:Finish"))) items.push({ ...extra.item });
   }
   return { category, items, phrases: [...GEN_PHRASES], leadIn: GEN_FIT_WORDS[0] };
 }
@@ -132,14 +159,32 @@ export function renderedTitles(input: GenerateInput): string[] {
   return [...new Set(candidates(input).map((variant) => buildInput(variant).title).filter(Boolean))];
 }
 
+function withListingBrand(input: GenerateInput): GenerateInput {
+  const brand = listingBrand(input.product.brand);
+  const fitmentMode = input.fitmentMode === "specific" && input.fitment.length === 0 && productIsUniversal(input.product.attributes)
+    ? "universal"
+    : input.fitmentMode;
+  if (brand === input.product.brand && fitmentMode === input.fitmentMode) return input;
+  return { ...input, fitmentMode, product: { ...input.product, brand } };
+}
+
+function sanitizeBuilt(input: GenerateInput, title: string, highlights: string): { title: string; highlights: string } {
+  const brand = listingBrand(input.product.brand);
+  return {
+    title: sanitizeListingText(title, { brand, title: input.marketplace === "amazon" }),
+    highlights: sanitizeListingText(highlights, { brand }),
+  };
+}
+
 export function generateTitle(input: GenerateInput, existingIndex?: CollisionIndex): GenerateResult {
   if (!input.product || !input.product.vpn) {
     return { status: "No data", title: "", highlights: "", notes: "No data", output: "No data", variants: [], placement: [] };
   }
+  const ready = withListingBrand(input);
   const tried: string[] = [];
   let flagged: { brand: string; sku: string } | null = null;
-  let last = buildInput(input);
-  for (const variant of candidates(input)) {
+  let last = buildInput(ready);
+  for (const variant of candidates(ready)) {
     const built = buildInput(variant);
     last = built;
     if (!built.title) {
@@ -147,21 +192,24 @@ export function generateTitle(input: GenerateInput, existingIndex?: CollisionInd
       const notes = built.notes || resultNotes(status, built.left.join("; "));
       return { status, title: "", highlights: built.hl || "", notes, output: built.out || status, variants: tried, placement: built.placement };
     }
-    if (tried.includes(built.title)) continue;
-    tried.push(built.title);
-    const hit = findCollision(built.title, input.product.brand, input.existingTitles, input.batchTitles, existingIndex);
+    const cleaned = sanitizeBuilt(ready, built.title, built.hl || "");
+    if (tried.includes(cleaned.title)) continue;
+    tried.push(cleaned.title);
+    const hit = findCollision(cleaned.title, ready.product.brand, ready.existingTitles, ready.batchTitles, existingIndex);
     if (!hit) {
       const status = built.missMand.length ? "Mandatory missing" : built.noFit ? "Missing fitment" : "OK";
       const notes = resultNotes(status, built.left.join("; "));
-      return { status, title: built.title, highlights: built.hl || "", notes, output: built.out, variants: tried, placement: built.placement };
+      const output = built.out.replace(built.title, cleaned.title);
+      return { status, title: cleaned.title, highlights: cleaned.highlights, notes, output, variants: tried, placement: built.placement };
     }
     flagged = hit;
   }
+  const cleaned = sanitizeBuilt(ready, last.title, last.hl || "");
   const notes = flagged ? `Duplicate of ${flagged.brand} ${flagged.sku}` : last.missMand.length ? "Mandatory missing" : "";
   return {
     status: last.noFit ? "Missing fitment" : last.missMand.length ? "Mandatory missing" : "OK",
-    title: last.title,
-    highlights: last.hl || "",
+    title: cleaned.title,
+    highlights: cleaned.highlights,
     notes,
     output: last.out || (last.noFit ? "Missing fitment" : "No data"),
     variants: tried,

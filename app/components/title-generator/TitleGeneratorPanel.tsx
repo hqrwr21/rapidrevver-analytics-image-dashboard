@@ -21,14 +21,20 @@ import {
   parseBulkMatrix,
   parseCsvMatrix,
   parseFitmentMatrix,
+  parseFitmentWorkbook,
   parseProductMatrix,
   parseTitleMatrix,
+  parseTitleWorkbook,
   parseVehicleMatrix,
+  pickProductSheet,
   type FitmentUpload,
   type ProductUpload,
+  type SheetMatrix,
   type TitleUpload,
   type VehicleUpload,
 } from "../../../lib/title-data/parse";
+import { createFitmentIndex, droppedFitmentParts, findProductByPart, keepDroppedFitment } from "../../../lib/title-data/part-number";
+import { listingBrand } from "../../../lib/title-engine/compliance";
 import { BULK_PREVIEW_LIMIT, TITLE_TEMPLATES, bulkPreview, commitNotice, type TemplateName } from "../../../lib/title-data/templates";
 
 type Kind = "products" | "fitment" | "vehicles" | "titles";
@@ -55,15 +61,22 @@ function takeFile(event: React.ChangeEvent<HTMLInputElement>, done: (file: File)
   if (file) done(file);
 }
 
-async function matrixFromFile(file: File): Promise<string[][]> {
+async function sheetsFromFile(file: File): Promise<SheetMatrix[]> {
   const name = file.name.toLowerCase();
   if (name.endsWith(".csv") || file.type.includes("csv") || file.type.startsWith("text/")) {
-    return parseCsvMatrix(await file.text());
+    return [{ name: file.name.replace(/\.[^.]+$/, ""), matrix: parseCsvMatrix(await file.text()) }];
   }
   const XLSX = await import("xlsx");
   const book = XLSX.read(await file.arrayBuffer(), { type: "array" });
-  const sheet = book.Sheets[book.SheetNames[0]];
-  return XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: "" }) as string[][];
+  return book.SheetNames.map((sheetName) => ({
+    name: sheetName,
+    matrix: XLSX.utils.sheet_to_json(book.Sheets[sheetName], { header: 1, raw: false, defval: "" }) as string[][],
+  }));
+}
+
+async function matrixFromFile(file: File): Promise<string[][]> {
+  const sheets = await sheetsFromFile(file);
+  return sheets[0]?.matrix || [];
 }
 
 function downloadBlob(filename: string, blob: Blob) {
@@ -104,8 +117,10 @@ async function downloadXlsx(filename: string, rows: Record<string, string>[]) {
   downloadBlob(filename, new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
-function previewVehicleType(rows: { part: string; make: string }[], vehicles: { make: string; bodyType: string; vehicleType: string }[], vpn: string): string {
-  const makes = new Set(rows.filter((row) => row.part.toLowerCase() === vpn.trim().toLowerCase()).map((row) => row.make.toLowerCase()));
+function previewVehicleType(rows: { part: string; make: string }[], vehicles: { make: string; bodyType: string; vehicleType: string }[], vpn: string, products: ProductUpload[]): string {
+  const product = findProductByPart(products, vpn);
+  const matched = product ? createFitmentIndex(rows, products).forProduct(product) : rows.filter((row) => row.part.toLowerCase() === vpn.trim().toLowerCase());
+  const makes = new Set(matched.map((row) => row.make.toLowerCase()));
   const types = [...new Set(vehicles.filter((vehicle) => makes.has(vehicle.make.toLowerCase())).map((vehicle) => vehicle.bodyType || vehicle.vehicleType).filter(Boolean))];
   return types.join("/") || "";
 }
@@ -223,24 +238,31 @@ export default function TitleGeneratorPanel() {
   const columns = useMemo(() => attributeColumns(products, category), [products, category]);
   const savedPreset = presets.find((item) => item.category.toLowerCase() === category.toLowerCase());
   const preset = savedPreset && !isThinFallback(savedPreset) ? savedPreset : defaultPreset(category, columns);
+  function presetForProduct(product: ProductUpload | undefined) {
+    const rowCategory = product?.category || category;
+    const saved = presets.find((item) => item.category.toLowerCase() === rowCategory.toLowerCase());
+    return saved && !isThinFallback(saved) ? saved : defaultPreset(rowCategory, attributeColumns(products, rowCategory));
+  }
   const limits = limitsFor(marketplace, { title: customTitle, highlights: customHighlights });
 
+  const fitmentIndex = useMemo(() => createFitmentIndex(fitment, products), [fitment, products]);
+
   const preview = useMemo(() => {
-    const product = products.find((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase());
+    const product = findProductByPart(products, vpn);
     if (!product) return null;
     return generateTitle({
       marketplace,
       customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketplace === "custom" ? highlightsOn : undefined },
-      product: { ...product, brand: previewBrand || product.brand },
-      fitment: fitment.filter((row) => row.part.toLowerCase() === product.vpn.toLowerCase()),
+      product: { ...product, brand: listingBrand(previewBrand || product.brand) },
+      fitment: fitmentIndex.forProduct(product),
       vehicles,
-      preset,
+      preset: presetForProduct(product),
       fitmentMode: "specific",
       checkedAttributes: checked,
       existingTitles: titles,
       batchTitles: [],
     });
-  }, [products, vpn, fitment, vehicles, preset, checked, titles, marketplace, limits, customTitle, customHighlights, highlightsOn, previewBrand]);
+  }, [products, vpn, fitmentIndex, vehicles, preset, checked, titles, marketplace, customTitle, customHighlights, highlightsOn, previewBrand]);
 
   const singleStampNow = JSON.stringify({
     vpn: vpn.trim().toLowerCase(),
@@ -256,7 +278,7 @@ export default function TitleGeneratorPanel() {
   function singleBlocker(): string {
     if (products.length === 0) return "No products loaded. Upload a product file on Ingestion, or load the sample.";
     if (!vpn.trim()) return "Enter a VPN, then click Generate.";
-    if (!products.some((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase())) {
+    if (!findProductByPart(products, vpn)) {
       const examples = products.slice(0, 3).map((item) => item.vpn).join(", ");
       return `VPN “${vpn.trim()}” was not found in the ${products.length} loaded product${products.length === 1 ? "" : "s"}. Loaded VPNs include ${examples}.`;
     }
@@ -299,20 +321,21 @@ export default function TitleGeneratorPanel() {
     setSingleError("");
     reveal("single");
     window.setTimeout(() => {
-      const product = products.find((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase());
+      const product = findProductByPart(products, vpn);
       if (!product) {
         setSingleError(singleBlocker() || "VPN was not found.");
         setSingleRun("error");
         return;
       }
+      if (product.category) setCategory(product.category);
       const existingIndex = createCollisionIndex(titles);
       setSingleResult(generateTitle({
         marketplace,
         customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketplace === "custom" ? highlightsOn : undefined },
-        product: { ...product, brand: previewBrand || product.brand },
-        fitment: fitment.filter((row) => row.part.toLowerCase() === product.vpn.toLowerCase()),
+        product: { ...product, brand: listingBrand(previewBrand || product.brand) },
+        fitment: fitmentIndex.forProduct(product),
         vehicles,
-        preset,
+        preset: presetForProduct(product),
         fitmentMode: "specific",
         checkedAttributes: checked,
         existingTitles: titles,
@@ -350,11 +373,11 @@ export default function TitleGeneratorPanel() {
 
   async function onUpload(kind: Kind, file: File) {
     try {
-      const matrix = await matrixFromFile(file);
-      const parsed = kind === "products" ? parseProductMatrix(matrix)
-        : kind === "fitment" ? parseFitmentMatrix(matrix)
-        : kind === "vehicles" ? parseVehicleMatrix(matrix)
-        : parseTitleMatrix(matrix);
+      const sheets = await sheetsFromFile(file);
+      const parsed = kind === "products" ? parseProductMatrix((pickProductSheet(sheets) || sheets[0]).matrix)
+        : kind === "fitment" ? (sheets.length > 1 ? parseFitmentWorkbook(sheets) : parseFitmentMatrix(sheets[0]?.matrix || []))
+        : kind === "vehicles" ? parseVehicleMatrix(sheets[0]?.matrix || [])
+        : sheets.length > 1 ? parseTitleWorkbook(sheets, file.name) : parseTitleMatrix(sheets[0]?.matrix || [], { filename: file.name });
       setPending({ kind, rows: parsed.rows, invalid: parsed.invalid, notes: parsed.notes, label: file.name });
       if (parsed.notes.length) setMessage(parsed.notes.join(" "));
     } catch (error) {
@@ -362,21 +385,25 @@ export default function TitleGeneratorPanel() {
     }
   }
 
-  async function commit(mode: "replace" | "append") {
+  async function commit(mode: "replace" | "append" | "keep-dropped") {
     if (!pending) return;
     if (pending.rows.length === 0) {
       setMessage(pending.notes.join(" ") || "Nothing to save.");
       return;
     }
-    const apply = <T,>(current: T[]) => (mode === "replace" ? pending.rows as T[] : [...current, ...(pending.rows as T[])]);
+    const apply = <T,>(current: T[]) => (mode === "append" ? [...current, ...(pending.rows as T[])] : pending.rows as T[]);
     let error: string | null = null;
+    let savedCount = pending.rows.length;
     if (pending.kind === "products") {
       const next = apply(products);
       setProducts(next);
       setCategory((current) => categoryWithProducts(next, current));
       error = await persist("products", next, "replace");
     } else if (pending.kind === "fitment") {
-      const next = apply(fitment);
+      const incoming = pending.rows as FitmentUpload[];
+      const dropped = mode === "append" ? [] : droppedFitmentParts(fitment, incoming);
+      const next = mode === "keep-dropped" ? keepDroppedFitment(fitment, incoming, dropped) : apply(fitment);
+      savedCount = next.length;
       setFitment(next);
       error = await persist("fitment", next, "replace");
     } else if (pending.kind === "vehicles") {
@@ -388,7 +415,7 @@ export default function TitleGeneratorPanel() {
       setTitles(next);
       error = await persist("titles", next, "replace");
     }
-    const notice = commitNotice(mode, pending.rows.length, pending.kind, !error, Boolean(configured));
+    const notice = commitNotice(mode, savedCount, pending.kind, !error, Boolean(configured));
     setMessage(notice || `${error} The rows are in this session only.`);
     setPending(null);
   }
@@ -463,8 +490,8 @@ export default function TitleGeneratorPanel() {
     for (let index = 0; index < parsed.rows.length; index += 1) {
       if (index > 0 && index % 250 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
       const row = parsed.rows[index];
-      const product = products.find((item) => item.vpn.toLowerCase() === row.vpn.toLowerCase());
-      const rowFitment = fitment.filter((item) => item.part.toLowerCase() === row.vpn.toLowerCase());
+      const product = findProductByPart(products, row.vpn);
+      const rowFitment = product ? fitmentIndex.forProduct(product) : [];
       const rowCategory = product?.category || category;
       const savedRow = presets.find((item) => item.category.toLowerCase() === rowCategory.toLowerCase());
       const rowPreset = savedRow && !isThinFallback(savedRow) ? savedRow : defaultPreset(rowCategory, attributeColumns(products, rowCategory));
@@ -477,7 +504,7 @@ export default function TitleGeneratorPanel() {
         : generateTitle({
           marketplace: marketId(row.marketplace),
           customLimits: { title: customTitle, highlights: customHighlights, highlightsOn: marketId(row.marketplace) === "custom" ? highlightsOn : undefined },
-          product: { ...product, brand: row.brand || previewBrand || product.brand },
+          product: { ...product, brand: listingBrand(row.brand || previewBrand || product.brand) },
           fitment: rowFitment,
           vehicles,
           preset: rowPreset,
@@ -571,7 +598,10 @@ export default function TitleGeneratorPanel() {
           {pending ? (
             <Card className="space-y-3 p-5 lg:col-span-3">
               <h3 className="font-semibold text-slate-800">Preview {pending.label}</h3>
-              <p className="text-sm text-slate-600">{pending.rows.length} valid rows, {pending.invalid} invalid. {pending.kind === "fitment" ? `${(pending.rows as FitmentUpload[]).filter((row) => !products.some((product) => product.vpn.toLowerCase() === row.part.toLowerCase())).length} rows do not match a product VPN.` : ""} {pending.notes.join(" ")}</p>
+              <p className="text-sm text-slate-600">{pending.rows.length} valid rows, {pending.invalid} invalid. {pending.kind === "fitment" ? `${createFitmentIndex(pending.rows as FitmentUpload[], products).unmatched(products).length} rows do not match a product VPN.` : ""} {pending.notes.join(" ")}</p>
+              {pending.kind === "fitment" && droppedFitmentParts(fitment, pending.rows as FitmentUpload[]).length > 0 ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">This upload would drop fitment for {droppedFitmentParts(fitment, pending.rows as FitmentUpload[]).length} part{droppedFitmentParts(fitment, pending.rows as FitmentUpload[]).length === 1 ? "" : "s"} that already have it, including {droppedFitmentParts(fitment, pending.rows as FitmentUpload[]).slice(0, 8).join(", ")}. Replace anyway, or keep the existing fitment for those parts.</p>
+              ) : null}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full text-left text-xs">
                   <tbody>
@@ -583,8 +613,11 @@ export default function TitleGeneratorPanel() {
                   </tbody>
                 </table>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button onClick={() => void commit("replace")}>Replace</Button>
+                {pending.kind === "fitment" && droppedFitmentParts(fitment, pending.rows as FitmentUpload[]).length > 0 ? (
+                  <Button variant="outline" onClick={() => void commit("keep-dropped")}>Keep existing fitment for dropped parts</Button>
+                ) : null}
                 <Button variant="outline" onClick={() => void commit("append")}>Append</Button>
                 <Button variant="secondary" onClick={() => setPending(null)}>Cancel</Button>
               </div>
@@ -659,15 +692,15 @@ export default function TitleGeneratorPanel() {
               preset={preset}
               onChange={updatePreset}
               columns={columns}
-              preview={products.find((item) => item.vpn.toLowerCase() === vpn.trim().toLowerCase())}
-              hasFitment={fitment.some((row) => row.part.toLowerCase() === vpn.trim().toLowerCase())}
+              preview={findProductByPart(products, vpn)}
+              hasFitment={(() => { const product = findProductByPart(products, vpn); return product ? fitmentIndex.forProduct(product).length > 0 : false; })()}
               hasVehicles={vehicles.length > 0}
               placement={preview?.placement || []}
               formats={formats}
               onFormats={(next) => savePresetFile(presets, next)}
               brand={previewBrand}
               onBrand={setPreviewBrand}
-              vehicleType={previewVehicleType(fitment, vehicles, vpn)}
+              vehicleType={previewVehicleType(fitment, vehicles, vpn, products)}
             />
           </Card>
           <Card className="space-y-3 p-5">
@@ -725,7 +758,7 @@ export default function TitleGeneratorPanel() {
       {section === "titles" ? (
         <Card className="space-y-3 p-5">
           <h3 className="font-semibold text-slate-800">Existing titles</h3>
-          <p className="text-sm text-slate-500">OxGord, Fuel Rider, MotorUp America, and Cabrillo are checked against each other. Same-brand titles are allowed.</p>
+          <p className="text-sm text-slate-500">OxGord, Fuel Rider, MotorUP America, and Cabrillo are checked against each other. Same-brand titles are allowed. Upload the multi-tab title workbook, a brand tab CSV, or the Dynamic Sheet export. Live titles are imported; Proposed columns are ignored.</p>
           <div className="flex flex-wrap gap-2">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">
               <UploadCloud className="h-4 w-4" /> Upload titles CSV/XLSX
