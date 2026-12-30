@@ -1,6 +1,7 @@
 import type { GenerateInput, PresetItem, VehicleRow } from "./types";
 import { normalizePartType } from "../title-data/parse.ts";
 import { enrichAttributes } from "./derive-attributes.ts";
+import { combinedBodyStyle, listingBodyStyle, modelRepeatsStyle, pluralKind } from "./body-style.ts";
 import { applyChosenUnit, bareMeasurement, isSizeSource, resolvedUnit, templateHasUnit } from "./units.ts";
 
 /** Highlights are one subtitle line. The original rejects " | ". */
@@ -15,7 +16,6 @@ const LEVEL_NAMES: Record<number, string> = {
   5: "make and vehicle type (Select)",
 };
 const MAKE_SHORT: Record<string, string> = { Chevrolet: "Chevy" };
-const TYPE_PLURAL: Record<string, string> = { SUV: "SUVs", Truck: "Trucks", Car: "Cars", Van: "Vans" };
 const FIT_ONLY = new Set(["gen:fit", "gen:vtype", "gen:ptype"]);
 const TOKENS: Record<string, string> = {
   brand: "gen:brand",
@@ -122,7 +122,7 @@ function acesFor(vehicles: VehicleRow[]): AcesHit[] {
     mk: vehicle.make.toLowerCase(),
     md: vehicle.model.toLowerCase(),
     sb: vehicle.submodel.toLowerCase(),
-    st: styleOf(vehicle.bodyType, vehicle.vehicleType),
+    st: listingBodyStyle(vehicle.bodyType, vehicle.vehicleType),
   }));
   vehicleAcesCache.set(vehicles, aces);
   return aces;
@@ -149,9 +149,11 @@ function vehicleTypes(lines: { make?: string; model?: string; sub?: string; from
     let hit = pool.filter((row) => years.has(row.y) && (!sub || row.sb === sub));
     if (!hit.length) hit = pool.filter((row) => years.has(row.y));
     if (!hit.length) hit = pool;
-    for (const style of new Set(hit.map((row) => row.st))) counts.set(style, (counts.get(style) || 0) + 1);
+    const styles = [...new Set(hit.map((row) => row.st).filter((style) => style && !modelRepeatsStyle(String(line.model || ""), style)))];
+    for (const style of styles) counts.set(style, (counts.get(style) || 0) + 1);
   }
-  return [...counts].sort((a, b) => b[1] - a[1]).map((entry) => entry[0]);
+  const combined = combinedBodyStyle([...counts.keys()]);
+  return combined ? combined.split("/") : [];
 }
 
 type Level = { lvl: number; text: string };
@@ -211,7 +213,7 @@ export function referenceFitLevels(fit: RefFit): Level[] {
   const entries4 = makes.map((make) => `${make} ${[...new Set(vehicles.filter((vehicle) => vehicle.make === make).map((vehicle) => vehicle.model))].join(", ")}`);
   const entries5 = makes.map((make) => {
     const types = vehicleTypes((fit.d.veh || []).filter((vehicle) => vehicle.make === make), fit.d.aces || []);
-    return `${make} ${types.length ? types.map((type) => TYPE_PLURAL[type] || `${type}s`).join("/") : "Vehicles"}`;
+    return `${make} ${types.length ? types.map((type) => pluralKind(type)).join("/") : "Vehicles"}`;
   });
   const sortEntries = (rows: { make: string; ys: Set<number>; name: string }[]) => rows.sort((a, b) =>
     (makeOrder.get(a.make)! - makeOrder.get(b.make)!) || (Math.min(...a.ys) - Math.min(...b.ys)) || a.name.localeCompare(b.name));
@@ -665,14 +667,6 @@ function attributeValue(attributes: Record<string, string>, key: string): string
   if (key === "v:Wheel Diameter (in)") return bareDiameter(value);
   if (key === "sys:cat") return displayPartNoun(value);
   return value;
-}
-
-function styleOf(bodyType: string, vehicleType: string): string {
-  const body = `${bodyType} ${vehicleType}`.toLowerCase();
-  if (body.includes("sport utility") || /\bsuv\b/.test(body)) return "SUV";
-  if (body.includes("van")) return "Van";
-  if (body.includes("car")) return "Car";
-  return "Truck";
 }
 
 export function inputToReference(input: GenerateInput): { row: RefRow; recipe: RefRecipe; ctx: RefContext; fit: RefFit | null } {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs, canonicalBrand } from "./duplicates.ts";
 import { attributeColumns, checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
+import { combinedBodyStyle, listingBodyStyle } from "./body-style.ts";
 import type { GenerateInput, TitlePreset } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
 import { columnMatchesAliases, readAttribute } from "./reference-build.ts";
@@ -224,6 +225,55 @@ describe("T / TH / O and missing data", () => {
       assert.match(`${result.title} ${result.highlights}`, /16 inch|16"|16 Inch/);
       assert.equal(result.title.length <= 75, true);
     }
+  });
+
+  it("uses the specific body style instead of the generic Car label", () => {
+    assert.equal(listingBodyStyle("Sedan", "Car"), "Sedan");
+    assert.equal(listingBodyStyle("Hatchback", "Car"), "Hatchback");
+    assert.equal(listingBodyStyle("Coupe", "Car"), "Coupe");
+    assert.equal(listingBodyStyle("Wagon", "Car"), "Wagon");
+    assert.equal(listingBodyStyle("Sport Utility", "Truck"), "SUV");
+    assert.equal(listingBodyStyle("Crew Cab Pickup", "Truck"), "Crew Cab");
+    assert.equal(listingBodyStyle("U/K", "Car"), "");
+    assert.equal(listingBodyStyle("", "Car"), "");
+    assert.equal(combinedBodyStyle(["Coupe", "Convertible"]), "");
+    assert.equal(combinedBodyStyle(["Crew Cab", "Extended Cab", "Standard Cab"]), "Pickup");
+    assert.equal(combinedBodyStyle(["SUV", "Crew Cab", "Extended Cab"]), "Pickup/SUV");
+    const vehicles = [
+      { year: 2008, make: "Toyota", model: "Prius", vehicleType: "Car", submodel: "Base", bodyType: "Hatchback" },
+      { year: 2012, make: "Chevrolet", model: "Camaro", vehicleType: "Car", submodel: "LS", bodyType: "Coupe" },
+      { year: 2012, make: "Chevrolet", model: "Camaro", vehicleType: "Car", submodel: "LT", bodyType: "Convertible" },
+    ];
+    const preset = defaultPreset("Wheel Skins");
+    const prius = generateTitle({
+      marketplace: "amazon",
+      product: { vpn: "IMP324X", brand: "OxGord", category: "Wheel Skins", attributes: { Size: "15", Style: "Snap-On", Color: "Chrome", Pack: "4", "Radial size": "R15" } },
+      fitment: [{ part: "IMP324X", make: "Toyota", model: "Prius", trim: "Base", year: 2008 }],
+      vehicles,
+      preset,
+      fitmentMode: "specific",
+      checkedAttributes: [],
+      existingTitles: [],
+      batchTitles: [],
+    });
+    assert.match(prius.highlights, /Hatchback/);
+    assert.equal(/\bCar\b/.test(`${prius.title} ${prius.highlights}`), false);
+    const camaro = generateTitle({
+      marketplace: "amazon",
+      product: { vpn: "IMP339X", brand: "OxGord", category: "Wheel Skins", attributes: { Size: "19", Style: "Snap-On", Color: "Chrome", Pack: "4", "Radial size": "R19" } },
+      fitment: [
+        { part: "IMP339X", make: "Chevrolet", model: "Camaro", trim: "LS", year: 2012 },
+        { part: "IMP339X", make: "Chevrolet", model: "Camaro", trim: "LT", year: 2012 },
+      ],
+      vehicles,
+      preset,
+      fitmentMode: "specific",
+      checkedAttributes: [],
+      existingTitles: [],
+      batchTitles: [],
+    });
+    assert.equal(/\bCar\b|\bCoupe\b|\bConvertible\b/.test(`${camaro.title} ${camaro.highlights}`), false);
+    assert.equal(prius.highlights.length <= 125, true);
   });
 
   it("leaves size and material out of a category that has neither column", () => {
