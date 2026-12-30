@@ -4,6 +4,7 @@ import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs,
 import { checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
 import type { GenerateInput } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
+import { columnMatchesAliases, readAttribute } from "./reference-build.ts";
 
 const REFERENCE = 'OxGord 17" Snap-On Black Rim Covers for 2025-2026 Nissan Frontier SV 4-Pack';
 
@@ -146,6 +147,23 @@ describe("T / TH / O and missing data", () => {
     assert.equal(highlightsReason("amazon", true, result.highlights), "");
     assert.match(highlightsReason("ebay", true, ""), /no highlights/);
     assert.match(highlightsReason("amazon", true, ""), /title had room/);
+  });
+
+  it("reads wheel diameter, wheel size, and diameter as Size", () => {
+    assert.equal(readAttribute({ "Wheel Diameter (in)": "16" }, "v:Wheel Diameter (in)"), "16");
+    assert.equal(readAttribute({ "Wheel Size": "17 Inch" }, "v:Wheel Diameter (in)"), "17");
+    assert.equal(readAttribute({ Diameter: "8 Inch" }, "v:Wheel Diameter (in)"), "8");
+    assert.equal(readAttribute({ "Radial size": "R16" }, "v:Wheel Diameter (in)"), "");
+    assert.equal(columnMatchesAliases("Radial size", ["size"]), false);
+    assert.equal(columnMatchesAliases("Wheel Diameter (in)", ["wheel diameter"]), true);
+    const hubcaps = defaultPreset("Hubcaps", ["Wheel Diameter (in)", "Color", "Finish", "Material", "Quantity (Set Of)", "Mounting / Installation Type"]);
+    assert.equal(hubcaps.items.some((item) => item.source === "v:Wheel Diameter (in)" && item.label === "Size"), true);
+    const grille = defaultPreset("Grille Accessories", ["Color", "Finish", "Material", "Number Of Pieces", "Mounting / Installation Type"]);
+    assert.equal(grille.items.some((item) => item.source === "v:Wheel Diameter (in)"), false);
+    assert.equal(grille.items.some((item) => item.source === "v:Color"), true);
+    assert.equal(grille.items.some((item) => item.source === "v:Material"), true);
+    assert.equal(grille.items.some((item) => item.source === "v:Quantity (Set Of)"), true);
+    assert.equal(grille.items.some((item) => item.source === "v:Mounting / Installation Type"), true);
   });
 
   it("leaves size and material out of a category that has neither column", () => {

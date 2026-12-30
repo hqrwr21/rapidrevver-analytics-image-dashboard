@@ -46,12 +46,12 @@ const CATALOG_LABEL: Record<string, string> = {
   "gen:fit": "Fitment",
   "gen:vtype": "Vehicle type",
   "gen:univ": "Universal fit",
-  "v:Wheel Diameter (in)": "Wheel Diameter",
+  "v:Wheel Diameter (in)": "Size",
   "v:Color": "Color",
   "v:Finish": "Finish",
   "v:Material": "Material",
-  "v:Quantity (Set Of)": "Quantity (Set Of)",
-  "v:Mounting / Installation Type": "Mounting / Installation Type",
+  "v:Quantity (Set Of)": "Pack",
+  "v:Mounting / Installation Type": "Mounting",
   "sys:radial": "Radial size",
   "sys:cat": "Category",
 };
@@ -101,7 +101,7 @@ function fillExample(template: string, preview: ProductRow | undefined, vehicleT
     const lower = name.trim().toLowerCase();
     if (lower === "vehicle type") return vehicleType || "Truck";
     if (lower.includes("radial")) return columnValue(preview, ["radial size", "radial"]) || "R16";
-    if (lower.includes("diameter") || lower === "size") return (columnValue(preview, ["size", "wheel diameter"]) || "16").replace(/"$/, "");
+    if (lower.includes("diameter") || lower === "size") return (columnValue(preview, ["size", "wheel diameter", "wheel diameter (in)", "wheel size", "diameter", "rim size"]) || "16").replace(/"$/, "");
     if (lower.includes("mount")) return columnValue(preview, ["mounting", "style", "installation"]) || "Snap-On";
     if (lower === "material") return columnValue(preview, ["material"]) || "ABS Plastic";
     if (lower === "color") return columnValue(preview, ["color", "color/finish"]) || "Silver";
@@ -112,21 +112,24 @@ function fillExample(template: string, preview: ProductRow | undefined, vehicleT
 
 export function availableAttributes(columns: string[]): { source: string; label: string }[] {
   const known: Record<string, { source: string; label: string }> = {
-    size: { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
-    "wheel diameter": { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
-    "wheel diameter (in)": { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
-    "wheel size": { source: "v:Wheel Diameter (in)", label: "Wheel Diameter" },
+    size: { source: "v:Wheel Diameter (in)", label: "Size" },
+    diameter: { source: "v:Wheel Diameter (in)", label: "Size" },
+    "rim size": { source: "v:Wheel Diameter (in)", label: "Size" },
+    "rim diameter": { source: "v:Wheel Diameter (in)", label: "Size" },
+    "wheel diameter": { source: "v:Wheel Diameter (in)", label: "Size" },
+    "wheel diameter (in)": { source: "v:Wheel Diameter (in)", label: "Size" },
+    "wheel size": { source: "v:Wheel Diameter (in)", label: "Size" },
     color: { source: "v:Color", label: "Color" },
     "color/finish": { source: "v:Color", label: "Color" },
     finish: { source: "v:Finish", label: "Finish" },
     material: { source: "v:Material", label: "Material" },
-    pack: { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
-    quantity: { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
-    "quantity (set of)": { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
-    "number of pieces": { source: "v:Quantity (Set Of)", label: "Quantity (Set Of)" },
-    mounting: { source: "v:Mounting / Installation Type", label: "Mounting / Installation Type" },
-    "mounting / installation type": { source: "v:Mounting / Installation Type", label: "Mounting / Installation Type" },
-    style: { source: "v:Mounting / Installation Type", label: "Mounting / Installation Type" },
+    pack: { source: "v:Quantity (Set Of)", label: "Pack" },
+    quantity: { source: "v:Quantity (Set Of)", label: "Pack" },
+    "quantity (set of)": { source: "v:Quantity (Set Of)", label: "Pack" },
+    "number of pieces": { source: "v:Quantity (Set Of)", label: "Pack" },
+    mounting: { source: "v:Mounting / Installation Type", label: "Mounting" },
+    "mounting / installation type": { source: "v:Mounting / Installation Type", label: "Mounting" },
+    style: { source: "v:Mounting / Installation Type", label: "Mounting" },
     "radial size": { source: "sys:radial", label: "Radial size" },
     description: { source: "attr:Description", label: "Description" },
     category: { source: "sys:cat", label: "Category" },
@@ -197,7 +200,7 @@ export default function PresetEditor({ preset, onChange, columns, preview, hasFi
     if (item.source === "gen:ptype" || item.source === "sys:cat") return Boolean(preview?.category || columnValue(preview, ["category", "part type"]));
     if (!preview) return false;
     const known: Record<string, string[]> = {
-      "v:Wheel Diameter (in)": ["size", "wheel diameter", "wheel diameter (in)", "wheel size"],
+      "v:Wheel Diameter (in)": ["size", "diameter", "rim size", "wheel diameter", "wheel diameter (in)", "wheel size"],
       "v:Color": ["color", "color/finish"],
       "v:Finish": ["finish", "color/finish"],
       "v:Material": ["material"],

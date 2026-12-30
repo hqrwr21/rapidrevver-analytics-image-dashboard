@@ -550,7 +550,7 @@ export function referenceBuild(row: RefRow, recipe: RefRecipe, ctx: RefContext, 
 }
 
 export const ATTRIBUTE_ALIASES: Record<string, string[]> = {
-  "v:Wheel Diameter (in)": ["size", "wheel diameter", "wheel diameter (in)", "wheel size"],
+  "v:Wheel Diameter (in)": ["wheel diameter (in)", "wheel diameter", "wheel size", "rim size", "rim diameter", "size", "diameter"],
   "v:Mounting / Installation Type": ["style", "mounting", "mounting / installation type", "installation"],
   "v:Color": ["color", "color/finish", "colorfinish"],
   "v:Finish": ["finish"],
@@ -565,7 +565,10 @@ export function columnMatchesAliases(column: string, aliases: string[]): boolean
   const compact = key.replace(/[^a-z0-9]+/g, "");
   return aliases.some((alias) => {
     const name = alias.toLowerCase();
-    return key === name || compact === name.replace(/[^a-z0-9]+/g, "") || key.includes(name);
+    const aliasCompact = name.replace(/[^a-z0-9]+/g, "");
+    if (key === name || compact === aliasCompact) return true;
+    // Short aliases such as "size" must not match "Radial size".
+    return aliasCompact.length >= 8 && (key.includes(name) || compact.includes(aliasCompact));
   });
 }
 
@@ -623,6 +626,10 @@ export function productIsUniversal(attributes: Record<string, string>): boolean 
     if (/fit type|fitment mode|universal/i.test(column) && /^univ/i.test(value.trim())) return true;
   }
   return false;
+}
+
+export function readAttribute(attributes: Record<string, string>, key: string): string {
+  return attributeValue(attributes, key);
 }
 
 function attributeValue(attributes: Record<string, string>, key: string): string {
@@ -723,7 +730,7 @@ export const REFERENCE_HIGHLIGHTS = "Custom Wheel Covers/ Tire Cap for R17 Truck
 export function referencePresetItems(): PresetItem[] {
   return [
     { id: "brand", label: "Brand", kind: "TH", source: "gen:brand", format: "{v}" },
-    { id: "size", label: "Wheel Diameter", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "" },
+    { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "" },
     { id: "style", label: "Installation", kind: "TH", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "" },
     { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "", hlFormat: "" },
     { id: "noun", label: "Keyword", kind: "TH", source: "kw:ref-noun", text: "Rim Covers" },
