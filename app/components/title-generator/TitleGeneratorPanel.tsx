@@ -35,6 +35,7 @@ import {
 } from "../../../lib/title-data/parse";
 import { createFitmentIndex, droppedFitmentParts, findProductByPart, keepDroppedFitment } from "../../../lib/title-data/part-number";
 import { listingBrand } from "../../../lib/title-engine/compliance";
+import { combinedBodyStyle, listingBodyStyle, modelRepeatsStyle } from "../../../lib/title-engine/body-style";
 import { enrichAttributes } from "../../../lib/title-engine/derive-attributes";
 import { BULK_PREVIEW_LIMIT, TITLE_TEMPLATES, bulkPreview, commitNotice, type TemplateName } from "../../../lib/title-data/templates";
 
@@ -118,12 +119,14 @@ async function downloadXlsx(filename: string, rows: Record<string, string>[]) {
   downloadBlob(filename, new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 }
 
-function previewVehicleType(rows: { part: string; make: string }[], vehicles: { make: string; bodyType: string; vehicleType: string }[], vpn: string, products: ProductUpload[]): string {
+function previewVehicleType(rows: { part: string; make: string; model?: string }[], vehicles: { make: string; model: string; bodyType: string; vehicleType: string }[], vpn: string, products: ProductUpload[]): string {
   const product = findProductByPart(products, vpn);
   const matched = product ? createFitmentIndex(rows, products).forProduct(product) : rows.filter((row) => row.part.toLowerCase() === vpn.trim().toLowerCase());
-  const makes = new Set(matched.map((row) => row.make.toLowerCase()));
-  const types = [...new Set(vehicles.filter((vehicle) => makes.has(vehicle.make.toLowerCase())).map((vehicle) => vehicle.bodyType || vehicle.vehicleType).filter(Boolean))];
-  return types.join("/") || "";
+  const styles = matched.flatMap((row) => vehicles
+    .filter((vehicle) => vehicle.make.toLowerCase() === row.make.toLowerCase() && (!row.model || vehicle.model.toLowerCase() === row.model.toLowerCase()))
+    .map((vehicle) => listingBodyStyle(vehicle.bodyType, vehicle.vehicleType))
+    .filter((style) => style && !modelRepeatsStyle(row.model || "", style)));
+  return combinedBodyStyle(styles);
 }
 
 function splitPresetFile(data: unknown): { presets: TitlePreset[]; formats: PresetFormat[] } {

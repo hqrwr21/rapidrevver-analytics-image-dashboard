@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { listingBrand, sanitizeListingText } from "./compliance.ts";
 import { findCollision, type CollisionIndex } from "./duplicates.ts";
+import { listingBodyStyle, pluralKind } from "./body-style.ts";
 import { enrichAttributes } from "./derive-attributes.ts";
 import { ATTRIBUTE_ALIASES, buildInput, columnMatchesAliases, productIsUniversal, referencePresetItems, referenceYearText } from "./reference-build.ts";
 
@@ -116,19 +117,11 @@ export function chevy(make: string): string {
   return make.trim().toLowerCase() === "chevrolet" ? "Chevy" : make.trim();
 }
 
-export function vehicleKind(bodyType: string, vehicleType: string): "SUV" | "Van" | "Car" | "Truck" {
-  const body = `${bodyType} ${vehicleType}`.toLowerCase();
-  if (body.includes("sport utility") || body.includes("suv")) return "SUV";
-  if (body.includes("van")) return "Van";
-  if (body.includes("car")) return "Car";
-  return "Truck";
+export function vehicleKind(bodyType: string, vehicleType: string): string {
+  return listingBodyStyle(bodyType, vehicleType);
 }
 
-export function pluralKind(kind: string): string {
-  if (kind === "SUV") return "SUVs";
-  if (kind.endsWith("s")) return kind;
-  return `${kind}s`;
-}
+export { pluralKind };
 
 function isFitSource(source: string): boolean {
   return source === "gen:fit" || source === "fitment";
