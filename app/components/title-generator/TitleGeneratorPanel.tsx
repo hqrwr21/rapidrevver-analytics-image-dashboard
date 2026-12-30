@@ -35,6 +35,7 @@ import {
 } from "../../../lib/title-data/parse";
 import { createFitmentIndex, droppedFitmentParts, findProductByPart, keepDroppedFitment } from "../../../lib/title-data/part-number";
 import { listingBrand } from "../../../lib/title-engine/compliance";
+import { enrichAttributes } from "../../../lib/title-engine/derive-attributes";
 import { BULK_PREVIEW_LIMIT, TITLE_TEMPLATES, bulkPreview, commitNotice, type TemplateName } from "../../../lib/title-data/templates";
 
 type Kind = "products" | "fitment" | "vehicles" | "titles";
@@ -692,7 +693,7 @@ export default function TitleGeneratorPanel() {
               preset={preset}
               onChange={updatePreset}
               columns={columns}
-              preview={findProductByPart(products, vpn)}
+              preview={(() => { const product = findProductByPart(products, vpn); return product ? { ...product, attributes: enrichAttributes(product) } : undefined; })()}
               hasFitment={(() => { const product = findProductByPart(products, vpn); return product ? fitmentIndex.forProduct(product).length > 0 : false; })()}
               hasVehicles={vehicles.length > 0}
               placement={preview?.placement || []}

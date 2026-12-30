@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { listingBrand, sanitizeListingText } from "./compliance.ts";
 import { findCollision, type CollisionIndex } from "./duplicates.ts";
+import { enrichAttributes } from "./derive-attributes.ts";
 import { ATTRIBUTE_ALIASES, buildInput, columnMatchesAliases, productIsUniversal, referencePresetItems, referenceYearText } from "./reference-build.ts";
 
 /** Amazon title 75 and highlights 125, joined by ", ". eBay 80 and Walmart 150 have no highlights. */
@@ -26,7 +27,7 @@ export const GEN_PHRASES = ["Snap-On", "Direct Fit", "OEM Style", "Heavy Duty"];
 export function hubcapPresetItems(): PresetItem[] {
   return [
     { id: "brand", label: "Brand", kind: "TH", source: "gen:brand", format: "{v}" },
-    { id: "size", label: "Wheel Diameter", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" },
+    { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels", unit: "inch" },
     { id: "style", label: "Installation", kind: "TH", source: "v:Mounting / Installation Type", format: "{first}", hlFormat: "Easy {v} Installation" },
     { id: "color", label: "Color", kind: "TH", source: "v:Color", format: "{v}", hlFormat: "{v} Finish" },
     { id: "noun", label: "Keyword", kind: "TH", source: "kw:hub-noun", text: "Hubcaps|Wheel Covers|Wheel Cover" },
@@ -52,7 +53,7 @@ export const GEN_REF_FORMATS: Record<string, PresetItem[]> = {
 };
 
 const TITLE_EXTRAS: { source: string; item: PresetItem }[] = [
-  { source: "v:Wheel Diameter (in)", item: { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels" } },
+  { source: "v:Wheel Diameter (in)", item: { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format: '{v}"|{v} inch', hlFormat: "Fits {v} Inch Wheels", unit: "inch" } },
 ];
 
 const CATALOG_EXTRAS: { source: string; item: PresetItem }[] = [
@@ -83,8 +84,9 @@ export function defaultPreset(category: string, columns?: string[]): TitlePreset
     { id: "brand", label: "Brand name", kind: "T", source: "gen:brand", format: "{v}" },
     { id: "category", label: "Category", kind: "T", source: "sys:cat", format: "{v}" },
   ];
+  const wheelCategory = /wheel|hubcap|trim ring|center cap|simulator|impostor/i.test(category);
   for (const extra of TITLE_EXTRAS) {
-    if (columnsInclude(columns, extra.source)) items.push({ ...extra.item });
+    if (columnsInclude(columns, extra.source) || (wheelCategory && columnsInclude(columns, "v:Wheel Diameter (in)"))) items.push({ ...extra.item });
   }
   items.push({ id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for", "Compatible with"] });
   for (const extra of CATALOG_EXTRAS) {
@@ -231,7 +233,7 @@ export function attributeColumns(products: { category: string; attributes: Recor
   const keys = new Set<string>();
   for (const product of products) {
     if (category && product.category.toLowerCase() !== category.toLowerCase()) continue;
-    for (const [key, value] of Object.entries(product.attributes)) {
+    for (const [key, value] of Object.entries(enrichAttributes(product))) {
       if (value && value.trim()) keys.add(key);
     }
   }

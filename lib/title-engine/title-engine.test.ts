@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { titlesCollide, findCollision, normalizeTitle, crossBrandDuplicatePairs, canonicalBrand } from "./duplicates.ts";
-import { checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
-import type { GenerateInput } from "./types.ts";
+import { attributeColumns, checkedForBulk, defaultPreset, genYrText, generateTitle, chevy, renderedTitles, limitsFor, resultNotes, highlightsReason, isThinFallback } from "./generate.ts";
+import type { GenerateInput, TitlePreset } from "./types.ts";
 import { parseCsvMatrix, parseProductMatrix } from "../title-data/parse.ts";
+import { columnMatchesAliases, readAttribute } from "./reference-build.ts";
+import { derivePack, deriveWheelSize, enrichAttributes } from "./derive-attributes.ts";
 
 const REFERENCE = 'OxGord 17" Snap-On Black Rim Covers for 2025-2026 Nissan Frontier SV 4-Pack';
 
@@ -146,6 +148,82 @@ describe("T / TH / O and missing data", () => {
     assert.equal(highlightsReason("amazon", true, result.highlights), "");
     assert.match(highlightsReason("ebay", true, ""), /no highlights/);
     assert.match(highlightsReason("amazon", true, ""), /title had room/);
+  });
+
+  it("reads wheel diameter, wheel size, and diameter as Size", () => {
+    assert.equal(readAttribute({ "Wheel Diameter (in)": "16" }, "v:Wheel Diameter (in)"), "16");
+    assert.equal(readAttribute({ "Wheel Size": "17 Inch" }, "v:Wheel Diameter (in)"), "17");
+    assert.equal(readAttribute({ Diameter: "8 Inch" }, "v:Wheel Diameter (in)"), "8");
+    assert.equal(readAttribute({ "Radial size": "R16" }, "v:Wheel Diameter (in)"), "");
+    assert.equal(columnMatchesAliases("Radial size", ["size"]), false);
+    assert.equal(columnMatchesAliases("Wheel Diameter (in)", ["wheel diameter"]), true);
+    const hubcaps = defaultPreset("Hubcaps", ["Wheel Diameter (in)", "Color", "Finish", "Material", "Quantity (Set Of)", "Mounting / Installation Type"]);
+    assert.equal(hubcaps.items.some((item) => item.source === "v:Wheel Diameter (in)" && item.label === "Size"), true);
+    const grille = defaultPreset("Grille Accessories", ["Color", "Finish", "Material", "Number Of Pieces", "Mounting / Installation Type"]);
+    assert.equal(grille.items.some((item) => item.source === "v:Wheel Diameter (in)"), false);
+    assert.equal(grille.items.some((item) => item.source === "v:Color"), true);
+    assert.equal(grille.items.some((item) => item.source === "v:Material"), true);
+    assert.equal(grille.items.some((item) => item.source === "v:Quantity (Set Of)"), true);
+    assert.equal(grille.items.some((item) => item.source === "v:Mounting / Installation Type"), true);
+  });
+
+  it("derives wheel size and pack from description text when the columns are empty", () => {
+    const trim = {
+      category: "Trim Rings",
+      attributes: {
+        Title: "Coast to Coast Wheel Trim Ring 13 Inch Dia Chrome ABS Set Of 4",
+        Description: "13 Inch Dia Chrome ABS Set Of 4",
+        "Extended Description": "13 Inch Diameter 1-3/4 Inch Depth Chrome Plated ABS Plastic Set Of 4",
+      },
+    };
+    assert.equal(readAttribute(enrichAttributes(trim), "v:Wheel Diameter (in)"), "13");
+    assert.equal(readAttribute(enrichAttributes(trim), "v:Quantity (Set Of)"), "4");
+    assert.equal(deriveWheelSize("Center Caps", { Description: "OEM, 2-1/4 Inch Diameter, 0.625 Inch Height" }), "");
+    assert.equal(deriveWheelSize("Center Caps", { Description: "For 16 Inch Wheels" }), "16");
+    assert.equal(deriveWheelSize("Trim Rings", { Description: "Fits 19-1/2 Inch Wheels" }), "19.5");
+    assert.equal(deriveWheelSize("Door Handle Covers", { Description: "16 Inch Door Handle" }), "");
+    assert.equal(derivePack("Center Caps", { Title: "Chrome Aluminum Set Of 4", Description: "Set Of 2" }), "");
+    assert.equal(derivePack("Center Caps", { Title: "Chrome Plated Aluminum Set Of 4", Description: "Set Of 4" }), "4");
+    const preset = defaultPreset("Trim Rings", attributeColumns([{ category: "Trim Rings", attributes: trim.attributes }], "Trim Rings"));
+    assert.equal(preset.items.some((item) => item.source === "v:Wheel Diameter (in)"), true);
+    assert.equal(preset.items.some((item) => item.source === "v:Quantity (Set Of)"), true);
+  });
+
+  it("adds a Size unit in titles and highlights without doubling it", () => {
+    const fitment = [{ part: "18916S", make: "Chevrolet", model: "Impala", trim: "LS", year: 2002 }];
+    const vehicles = [{ year: 2002, make: "Chevrolet", model: "Impala", vehicleType: "Car", submodel: "LS", bodyType: "Sedan" }];
+    const product = { vpn: "18916S", brand: "Fuel Rider", category: "Center Caps", attributes: { "Wheel Diameter (in)": '16"', Color: "Silver" } };
+    const saved = (unit?: string, format = "{v}", hlFormat = "{v}"): TitlePreset => ({
+      category: "Center Caps",
+      phrases: [],
+      leadIn: "for",
+      items: [
+        { id: "brand", label: "Brand", kind: "T", source: "gen:brand", format: "{v}" },
+        { id: "size", label: "Size", kind: "TH", source: "v:Wheel Diameter (in)", format, hlFormat, unit, highlightsFirst: true },
+        { id: "fitment", label: "Fitment", kind: "TH", source: "gen:fit", fitWords: ["for"] },
+      ],
+    });
+    const run = (preset: TitlePreset) => generateTitle({ marketplace: "amazon", product, fitment, vehicles, preset, fitmentMode: "specific", checkedAttributes: [], existingTitles: [], batchTitles: [] });
+    const legacy = run(saved(undefined));
+    assert.match(`${legacy.title} ${legacy.highlights}`, /16 inch|16"/);
+    assert.equal(/16 inch inch|16" inch|16 inch"/.test(`${legacy.title} ${legacy.highlights}`), false);
+    assert.equal(legacy.title.length <= 75, true);
+    const bare = run(saved("none"));
+    assert.match(`${bare.title} ${bare.highlights}`, /\b16\b/);
+    assert.equal(/16\s*(inch|in|")/i.test(`${bare.title} ${bare.highlights}`), false);
+    const inTitle = run({ ...saved(undefined, "{v}", ""), items: saved(undefined, "{v}", "").items.map((item) => item.id === "size" ? { ...item, highlightsFirst: false } : item) });
+    assert.match(inTitle.title, /16 inch|16"/);
+    const metric = run(saved("mm"));
+    assert.match(`${metric.title} ${metric.highlights}`, /16 mm/);
+    assert.equal(/16 mm mm/.test(`${metric.title} ${metric.highlights}`), false);
+    for (const category of ["Wheel Skins", "Hubcaps", "Trim Rings", "Center Caps", "Wheel Simulators", "Wheel Cover"]) {
+      const preset = defaultPreset(category, ["Wheel Diameter (in)", "Color", "Material", "Quantity (Set Of)"]);
+      const size = preset.items.find((item) => item.source === "v:Wheel Diameter (in)");
+      assert.equal(size?.unit || "inch", "inch");
+      const result = generateTitle({ marketplace: "amazon", product: { ...product, category }, fitment, vehicles, preset, fitmentMode: "specific", checkedAttributes: [], existingTitles: [], batchTitles: [] });
+      assert.match(`${result.title} ${result.highlights}`, /16 inch|16"|16 Inch/);
+      assert.equal(result.title.length <= 75, true);
+    }
   });
 
   it("leaves size and material out of a category that has neither column", () => {
